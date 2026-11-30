@@ -151,6 +151,20 @@ setInterval(() => {
 
 /* ---------- e-mails (never block or break an order) ---------- */
 const COURIER_NAMES = { sameday: 'Sameday', fan: 'FAN Courier', cargus: 'Cargus' };
+// Pickup points of the courier account, remembered in settings so the panel asks „de unde pleacă?” at every AWB
+const pickupList = (o) => ((o && o.pickupPoints) || []).map((x) => ({ id: String(x.id), name: str(x.name, 80) }));
+async function courierPickups() {
+  const c = store.settings().courier, sec = store.secrets().courier || {};
+  if (Array.isArray(c.pickupPoints)) return c.pickupPoints;
+  if (c.provider === 'manual' || !sec.user) return [];
+  try {
+    const api = courier.get(c.provider);
+    if (!api.options) return [];
+    const list = pickupList(await Promise.race([api.options(c, sec), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000).unref())]));
+    const cur = store.settings(); cur.courier.pickupPoints = list; store.write('settings', cur);
+    return list;
+  } catch (e) { return []; }
+}
 const salonTo = (s) => s.orderEmail || s.mail.from;
 function mail(build) {
   const s = store.settings(), pass = store.secrets().mailPass;
@@ -1022,7 +1036,8 @@ async function api(req, res, url) {
     const open = orders.filter((o) => (o.status === 'noua' || o.status === 'confirmata') && !awaitingPay(o)).map((o) => ({ ...o, shipDay: shipDay(o) }));
     const today = new Date().toISOString().slice(0, 10);
     const shippedToday = orders.filter((o) => o.status === 'expediata' && (o.shippedAt || '').slice(0, 10) === today);
-    return ok(res, { open, shippedToday, provider: s.courier.provider, configured: !!(store.secrets().courier || {}).user || s.courier.provider === 'manual' });
+    return ok(res, { open, shippedToday, provider: s.courier.provider, configured: !!(store.secrets().courier || {}).user || s.courier.provider === 'manual',
+      pickupPoints: await courierPickups() });
   }
   const aw = p.match(/^\/api\/admin\/orders\/([\w-]+)\/(awb|label\.pdf|shipped|track)$/);
   if (aw) {
@@ -1032,8 +1047,14 @@ async function api(req, res, url) {
     try {
       if (aw[2] === 'awb' && m === 'POST') {
         if (o.awb) return fail(res, 400, 'Comanda are deja AWB: ' + o.awb);
-        const r = await courier.get(s.courier.provider).createAwb(s.courier, sec, o);
+        const cfg = { ...s.courier }, want = str((await readBody(req, 2000).catch(() => ({}))).pickupPoint, 40);
+        const points = await courierPickups(), from = points.find((x) => x.id === (want || (points.length > 1 ? '' : String(cfg.pickupPoint))));
+        if (points.length > 1 && !want) return fail(res, 400, 'Alege de unde pleacă coletul (ai mai multe puncte de ridicare).');
+        if (want && points.length && !from) return fail(res, 400, 'Punctul de ridicare ales nu mai este în contul de curier. Reîncarcă pagina.');
+        if (want) cfg.pickupPoint = want;
+        const r = await courier.get(s.courier.provider).createAwb(cfg, sec, o);
         o.awb = r.awb; o.awbCourier = s.courier.provider; o.awbAt = new Date().toISOString(); o.awbCost = r.cost || null;
+        o.awbPickup = String(cfg.pickupPoint || ''); o.awbPickupName = from ? from.name : '';
         if (o.status === 'noua') o.status = 'confirmata';
         store.write('orders', orders); return ok(res, o);
       }
@@ -1062,7 +1083,9 @@ async function api(req, res, url) {
     try {
       const s = store.settings(), c = courier.get(s.courier.provider);
       if (!c.options) return ok(res, { pickupPoints: [], services: [] });
-      return ok(res, await c.options(s.courier, store.secrets().courier || {}));
+      const o = await c.options(s.courier, store.secrets().courier || {});
+      s.courier.pickupPoints = pickupList(o); store.write('settings', s);
+      return ok(res, o);
     } catch (e) { return fail(res, 400, e.message); }
   }
 
@@ -1158,13 +1181,15 @@ async function api(req, res, url) {
       syncMinutes: Math.max(0, Math.min(1440, Math.round(num(x.syncMinutes) || 0)))
     });
     if (b.courier) {
-      const c = b.courier;
+      const c = b.courier, was = s.courier.provider + '|' + !!s.courier.demo;
       s.courier = { ...s.courier,
         provider: ['sameday', 'fan', 'cargus', 'manual'].includes(c.provider) ? c.provider : s.courier.provider,
         demo: !!c.demo, pickupPoint: str(c.pickupPoint, 40), service: str(c.service, 40), clientId: str(c.clientId, 40),
         kgPerItem: Math.max(0.1, Math.min(30, num(c.kgPerItem) || 0.6)), cutoff: /^\d{1,2}:\d{2}$/.test(c.cutoff || '') ? c.cutoff : s.courier.cutoff };
+      if (was !== s.courier.provider + '|' + !!s.courier.demo) delete s.courier.pickupPoints;
     }
     if (b.courierSecrets && (b.courierSecrets.user || b.courierSecrets.pass || b.courierSecrets.key)) {
+      delete s.courier.pickupPoints;
       const sec = store.secrets(), old = sec.courier || {};
       sec.courier = { user: str(b.courierSecrets.user, 120) || old.user, pass: b.courierSecrets.pass ? String(b.courierSecrets.pass).slice(0, 200) : old.pass, key: b.courierSecrets.key ? String(b.courierSecrets.key).slice(0, 200) : old.key };
       store.saveSecrets(sec);

@@ -282,6 +282,8 @@ label small { font-weight: 400; }
 .parcel__items { margin: 0; padding: 10px 12px; list-style: none; background: var(--card2); border-radius: 14px; font-size: 14px; }
 .parcel__items li { padding: 2px 0; }
 .parcel__cod { font-size: 15px; } .parcel__cod b { color: var(--gold); }
+.parcel__from { font-size: 14px; color: var(--ink); } .parcel__from select { margin-top: 4px; padding: 9px 12px; }
+.parcel__all { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; font-size: 14px; color: var(--ink); } .parcel__all select { width: auto; margin: 0; background: var(--card); padding: 9px 12px; }
 .parcel__a { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
 .parcel__a input { flex: 1; min-width: 120px; margin: 0; padding: 8px 12px; }
 .courier-set summary { cursor: pointer; list-style: none; } .courier-set summary::-webkit-details-marker { display: none; }

@@ -19,6 +19,7 @@ Panoul se deschide la adresa **/admin/** a site-ului (de ex. `https://florinrosc
 2. În panou: **Colete → Setări curier**. Alegi Sameday, completezi utilizatorul și parola, apoi apeși **„Încarcă din cont”** ca să alegi punctul de ridicare și serviciul. Apoi apeși **„Salvează”** și **„Testează conexiunea”**.
 3. Opțional: bifezi „Mod test” ca să încerci întâi pe contul de test Sameday.
 4. La fiecare colet: **Generează AWB**, apoi **Etichetă** (PDF de printat), apoi **Predat curierului**. Poți genera AWB-uri pentru toate coletele odată.
+   Dacă în contul Sameday ai mai multe puncte de ridicare, la fiecare colet alegi întâi **de unde pleacă**; fără alegere, AWB-ul nu se generează.
 5. Comenzile venite după **ora limită** (implicit 14:00) apar la „Pleacă MÂINE”. Duminica nu se expediază.
 6. Dacă o comandă se anulează, produsele se pun automat înapoi în stoc.
 

@@ -364,7 +364,10 @@
 
   /* ---------- parcels to prepare + courier (Sameday) ---------- */
   const PROV = { sameday: 'Sameday', fan: 'FAN Courier', cargus: 'Cargus', manual: 'fără legătură' };
-  let parcels = { open: [], shippedToday: [] };
+  let parcels = { open: [], shippedToday: [], pickupPoints: [] };
+  const pickSel = {};   // order id -> pickup point chosen for that parcel
+  const pickPts = () => (parcels.provider !== 'manual' && (parcels.pickupPoints || []).length > 1 ? parcels.pickupPoints : []);
+  const pickOpts = (cur, first) => `<option value="">${first}</option>` + pickPts().map((x) => `<option value="${esc(x.id)}"${String(cur || '') === String(x.id) ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
   const dayName = (d) => {
     const t = new Date().toISOString().slice(0, 10), tm = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
     const nice = new Date(d).toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -392,7 +395,8 @@
     const groups = {};
     parcels.open.forEach((o) => { (groups[o.shipDay] = groups[o.shipDay] || []).push(o); });
     const days = Object.keys(groups).sort();
-    $('#parcelGroups').innerHTML = days.length ? days.map((d) => `<h3 class="sgrid__h">${dayName(d)} · ${groups[d].length} ${groups[d].length === 1 ? 'colet' : 'colete'}</h3>
+    const noAwb = parcels.open.filter((o) => !o.awb).length;
+    $('#parcelGroups').innerHTML = days.length ? (pickPts().length && noAwb > 1 ? `<label class="parcel__all">📍 Pleacă toate din același loc? <select id="pickAll">${pickOpts('', '— alege pentru toate —')}</select></label>` : '') + days.map((d) => `<h3 class="sgrid__h">${dayName(d)} · ${groups[d].length} ${groups[d].length === 1 ? 'colet' : 'colete'}</h3>
       <div class="parcels">${groups[d].map(parcelCard).join('')}</div>`).join('')
       : '<div class="empty">🎉 Nu ai colete de pregătit. Comenzile noi de pe site apar aici automat.</div>';
     bindParcels();
@@ -405,16 +409,32 @@
       <ul class="parcel__items">${o.items.map((i) => `<li><b>${i.qty}×</b> ${esc(i.name)} ${esc(i.size || '')}</li>`).join('')}</ul>
       <div class="parcel__cod">${o.payment === 'ramburs' ? `Ramburs: <b>${lei(o.total)}</b>` : 'Plătită'}</div>
       ${c.notes ? `<div class="muted">„${esc(c.notes)}”</div>` : ''}
+      ${o.awb ? (o.awbPickupName ? `<div class="parcel__from">📍 Pleacă de la <b>${esc(o.awbPickupName)}</b></div>` : '')
+        : pickPts().length ? `<label class="parcel__from">📍 De unde pleacă coletul<select data-pick="${o.id}">${pickOpts(pickSel[o.id], '— alege —')}</select></label>` : ''}
       <div class="parcel__a">
         ${o.awb ? `<a class="btn btn--sm" href="/api/admin/orders/${o.id}/label.pdf" target="_blank" rel="noopener">🖨️ Etichetă</a><button class="btn btn--sm" type="button" data-track="${o.id}">📍 Unde e?</button>`
           : parcels.provider === 'manual' ? `<input data-awbman="${o.id}" placeholder="Scrie AWB-ul">` : `<button class="btn btn--sm btn--gold" type="button" data-awb="${o.id}">🏷️ Generează AWB</button>`}
         <button class="btn btn--sm" type="button" data-ship="${o.id}">✓ Predat curierului</button>
       </div></article>`;
   }
+  // pickup point chosen for a parcel: '' = the account has a single one, null = not chosen yet
+  function pickFor(id) {
+    const sel = $(`[data-pick="${id}"]`);
+    if (!sel) return '';
+    if (!sel.value) { toast('Alege întâi de unde pleacă coletul.'); sel.focus(); return null; }
+    return sel.value;
+  }
+  const awbBody = (from) => (from ? { pickupPoint: from } : undefined);
   function bindParcels() {
-    $$('[data-awb]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-      try { const o = await api('admin/orders/' + b.dataset.awb + '/awb', { method: 'POST' }); toast('AWB generat: ' + o.awb); loaders.colete(); } catch (x) { toast(x.message); }
-    })));
+    $$('[data-pick]').forEach((sel) => sel.addEventListener('change', () => { pickSel[sel.dataset.pick] = sel.value; }));
+    if ($('#pickAll')) $('#pickAll').addEventListener('change', (e) => { if (e.target.value) $$('[data-pick]').forEach((sel) => { sel.value = e.target.value; pickSel[sel.dataset.pick] = sel.value; }); });
+    $$('[data-awb]').forEach((b) => b.addEventListener('click', () => {
+      const from = pickFor(b.dataset.awb);
+      if (from === null) return;
+      busy(b, async () => {
+        try { const o = await api('admin/orders/' + b.dataset.awb + '/awb', { method: 'POST', body: awbBody(from) }); toast('AWB generat: ' + o.awb + (o.awbPickupName ? ' · pleacă de la ' + o.awbPickupName : '')); loaders.colete(); } catch (x) { toast(x.message); }
+      });
+    }));
     $$('[data-awbman]').forEach((i) => i.addEventListener('change', async () => {
       try { await api('admin/orders/' + i.dataset.awbman, { method: 'PUT', body: { awb: i.value } }); toast('AWB salvat.'); loaders.colete(); } catch (x) { toast(x.message); }
     }));
@@ -428,8 +448,9 @@
   $('#awbAll').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const todo = parcels.open.filter((o) => !o.awb);
     if (!todo.length) return toast('Toate coletele au deja AWB.');
+    if (pickPts().length && todo.some((o) => !pickSel[o.id])) return toast('Alege întâi, la fiecare colet, de unde pleacă (sau sus, pentru toate).');
     let okN = 0, err = '';
-    for (const o of todo) { try { await api('admin/orders/' + o.id + '/awb', { method: 'POST' }); okN++; } catch (x) { err = x.message; break; } }
+    for (const o of todo) { try { await api('admin/orders/' + o.id + '/awb', { method: 'POST', body: awbBody(pickPts().length ? pickSel[o.id] : '') }); okN++; } catch (x) { err = x.message; break; } }
     toast(err ? `Generate ${okN}. Oprit la o eroare: ${err}` : `Am generat ${okN} AWB-uri.`);
     loaders.colete();
   }));
