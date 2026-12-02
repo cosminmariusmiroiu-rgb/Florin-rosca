@@ -20,7 +20,7 @@
     let data = {};
     try { data = await res.json(); } catch (e) {}
     if (res.status === 401 && !path.startsWith('admin/login')) { showLogin(); throw new Error('Sesiunea a expirat. Intră din nou.'); }
-    if (!res.ok) throw new Error(data.error || 'A apărut o eroare.');
+    if (!res.ok) throw Object.assign(new Error(data.error || 'A apărut o eroare.'), { data });
     return data;
   }
 
@@ -365,7 +365,9 @@
   /* ---------- parcels to prepare + courier (Sameday) ---------- */
   const PROV = { sameday: 'Sameday', fan: 'FAN Courier', cargus: 'Cargus', manual: 'fără legătură' };
   let parcels = { open: [], shippedToday: [], pickupPoints: [] };
-  const pickSel = {};   // order id -> pickup point chosen for that parcel
+  const pickSel = {};   // order id -> pickup point chosen for that parcel (otherwise the one from the settings)
+  const awbDup = {};    // order id -> the courier already has an AWB for it (an earlier try reached them)
+  const pickOf = (id) => pickSel[id] || parcels.pickupPoint || '';
   const pickPts = () => (parcels.provider !== 'manual' && (parcels.pickupPoints || []).length > 1 ? parcels.pickupPoints : []);
   const pickOpts = (cur, first) => `<option value="">${first}</option>` + pickPts().map((x) => `<option value="${esc(x.id)}"${String(cur || '') === String(x.id) ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
   const dayName = (d) => {
@@ -410,7 +412,9 @@
       <div class="parcel__cod">${o.payment === 'ramburs' ? `Ramburs: <b>${lei(o.total)}</b>` : 'Plătită'}</div>
       ${c.notes ? `<div class="muted">„${esc(c.notes)}”</div>` : ''}
       ${o.awb ? (o.awbPickupName ? `<div class="parcel__from">📍 Pleacă de la <b>${esc(o.awbPickupName)}</b></div>` : '')
-        : pickPts().length ? `<label class="parcel__from">📍 De unde pleacă coletul<select data-pick="${o.id}">${pickOpts(pickSel[o.id], '— alege —')}</select></label>` : ''}
+        : pickPts().length ? `<label class="parcel__from">📍 De unde pleacă coletul<select data-pick="${o.id}">${pickOpts(pickOf(o.id), '— alege —')}</select></label>` : ''}
+      ${!o.awb && awbDup[o.id] ? `<div class="parcel__dup">⚠️ Sameday are deja un AWB pentru comanda asta. Caută-l în eAWB: dacă e bun, scrie-l aici; dacă l-ai anulat, generează altul.
+        <input data-awbman="${o.id}" placeholder="Scrie AWB-ul existent"><button class="btn btn--sm" type="button" data-awbfresh="${o.id}">L-am anulat · generează altul</button></div>` : ''}
       <div class="parcel__a">
         ${o.awb ? `<a class="btn btn--sm" href="/api/admin/orders/${o.id}/label.pdf" target="_blank" rel="noopener">🖨️ Etichetă</a><button class="btn btn--sm" type="button" data-track="${o.id}">📍 Unde e?</button>`
           : parcels.provider === 'manual' ? `<input data-awbman="${o.id}" placeholder="Scrie AWB-ul">` : `<button class="btn btn--sm btn--gold" type="button" data-awb="${o.id}">🏷️ Generează AWB</button>`}
@@ -424,16 +428,25 @@
     if (!sel.value) { toast('Alege întâi de unde pleacă coletul.'); sel.focus(); return null; }
     return sel.value;
   }
-  const awbBody = (from) => (from ? { pickupPoint: from } : undefined);
+  const awbBody = (from, fresh) => (from || fresh ? { pickupPoint: from || undefined, fresh: fresh || undefined } : undefined);
+  async function makeAwb(id, from, fresh) {
+    try {
+      const o = await api('admin/orders/' + id + '/awb', { method: 'POST', body: awbBody(from, fresh) });
+      delete awbDup[id]; toast('AWB generat: ' + o.awb + (o.awbPickupName ? ' · pleacă de la ' + o.awbPickupName : ''));
+    } catch (x) { if (x.data && x.data.awbExists) awbDup[id] = true; toast(x.message); }
+    loaders.colete();
+  }
   function bindParcels() {
     $$('[data-pick]').forEach((sel) => sel.addEventListener('change', () => { pickSel[sel.dataset.pick] = sel.value; }));
     if ($('#pickAll')) $('#pickAll').addEventListener('change', (e) => { if (e.target.value) $$('[data-pick]').forEach((sel) => { sel.value = e.target.value; pickSel[sel.dataset.pick] = sel.value; }); });
     $$('[data-awb]').forEach((b) => b.addEventListener('click', () => {
       const from = pickFor(b.dataset.awb);
       if (from === null) return;
-      busy(b, async () => {
-        try { const o = await api('admin/orders/' + b.dataset.awb + '/awb', { method: 'POST', body: awbBody(from) }); toast('AWB generat: ' + o.awb + (o.awbPickupName ? ' · pleacă de la ' + o.awbPickupName : '')); loaders.colete(); } catch (x) { toast(x.message); }
-      });
+      busy(b, () => makeAwb(b.dataset.awb, from));
+    }));
+    $$('[data-awbfresh]').forEach((b) => b.addEventListener('click', () => {
+      const from = pickFor(b.dataset.awbfresh);
+      if (from !== null) busy(b, () => makeAwb(b.dataset.awbfresh, from, true));
     }));
     $$('[data-awbman]').forEach((i) => i.addEventListener('change', async () => {
       try { await api('admin/orders/' + i.dataset.awbman, { method: 'PUT', body: { awb: i.value } }); toast('AWB salvat.'); loaders.colete(); } catch (x) { toast(x.message); }
@@ -448,9 +461,9 @@
   $('#awbAll').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const todo = parcels.open.filter((o) => !o.awb);
     if (!todo.length) return toast('Toate coletele au deja AWB.');
-    if (pickPts().length && todo.some((o) => !pickSel[o.id])) return toast('Alege întâi, la fiecare colet, de unde pleacă (sau sus, pentru toate).');
+    if (pickPts().length && todo.some((o) => !pickOf(o.id))) return toast('Alege întâi, la fiecare colet, de unde pleacă (sau sus, pentru toate).');
     let okN = 0, err = '';
-    for (const o of todo) { try { await api('admin/orders/' + o.id + '/awb', { method: 'POST', body: awbBody(pickPts().length ? pickSel[o.id] : '') }); okN++; } catch (x) { err = x.message; break; } }
+    for (const o of todo) { try { await api('admin/orders/' + o.id + '/awb', { method: 'POST', body: awbBody(pickPts().length ? pickOf(o.id) : '') }); okN++; } catch (x) { if (x.data && x.data.awbExists) awbDup[o.id] = true; err = x.message; break; } }
     toast(err ? `Generate ${okN}. Oprit la o eroare: ${err}` : `Am generat ${okN} AWB-uri.`);
     loaders.colete();
   }));

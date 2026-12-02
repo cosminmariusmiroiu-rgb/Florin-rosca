@@ -156,7 +156,7 @@ const sameday = {
     const body = {
       pickupPoint: Number(cfg.pickupPoint), packageType: 0, packageNumber: 1, packageWeight: p.weight, service: Number(cfg.service) || 7,
       awbPayment: 1, cashOnDelivery: p.cod, cashOnDeliveryReturns: 0, insuredValue: 0, thirdPartyPickup: 0,
-      observation: 'Comanda #' + order.number + (c.notes ? ' · ' + c.notes : ''), clientInternalReference: String(order.number),
+      observation: 'Comanda #' + order.number + (c.notes ? ' · ' + c.notes : ''), clientInternalReference: String(order.awbRef || order.number),
       awbRecipient: { name: c.company || c.name, phoneNumber: c.phone, personType: c.cui ? 1 : 0, companyName: c.company || undefined, cui: c.cui || undefined, email: c.email || '', countyString: c.county, cityString: c.city, address: c.address },
       parcels: [{ weight: p.weight, width: 25, length: 30, height: 15 }]
     };

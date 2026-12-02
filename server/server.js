@@ -1037,7 +1037,7 @@ async function api(req, res, url) {
     const today = new Date().toISOString().slice(0, 10);
     const shippedToday = orders.filter((o) => o.status === 'expediata' && (o.shippedAt || '').slice(0, 10) === today);
     return ok(res, { open, shippedToday, provider: s.courier.provider, configured: !!(store.secrets().courier || {}).user || s.courier.provider === 'manual',
-      pickupPoints: await courierPickups() });
+      pickupPoints: await courierPickups(), pickupPoint: String(s.courier.pickupPoint || '') });
   }
   const aw = p.match(/^\/api\/admin\/orders\/([\w-]+)\/(awb|label\.pdf|shipped|track)$/);
   if (aw) {
@@ -1047,12 +1047,20 @@ async function api(req, res, url) {
     try {
       if (aw[2] === 'awb' && m === 'POST') {
         if (o.awb) return fail(res, 400, 'Comanda are deja AWB: ' + o.awb);
-        const cfg = { ...s.courier }, want = str((await readBody(req, 2000).catch(() => ({}))).pickupPoint, 40);
-        const points = await courierPickups(), from = points.find((x) => x.id === (want || (points.length > 1 ? '' : String(cfg.pickupPoint))));
-        if (points.length > 1 && !want) return fail(res, 400, 'Alege de unde pleacă coletul (ai mai multe puncte de ridicare).');
+        // the parcel leaves from the pickup point of the settings, unless another one is chosen for it in the panel
+        const b = await readBody(req, 2000).catch(() => ({})), cfg = { ...s.courier }, want = str(b.pickupPoint, 40);
+        const points = await courierPickups(), from = points.find((x) => x.id === String(want || cfg.pickupPoint));
         if (want && points.length && !from) return fail(res, 400, 'Punctul de ridicare ales nu mai este în contul de curier. Reîncarcă pagina.');
         if (want) cfg.pickupPoint = want;
-        const r = await courier.get(s.courier.provider).createAwb(cfg, sec, o);
+        // The courier knows each order by its number and refuses a second AWB for it: that is what stops a double AWB when an
+        // earlier try did reach the courier but its answer got lost. After the old AWB was cancelled, "fresh" asks for a new one.
+        if (b.fresh) { o.awbTry = (o.awbTry || 1) + 1; store.write('orders', orders); }
+        let r;
+        try { r = await courier.get(s.courier.provider).createAwb(cfg, sec, { ...o, awbRef: o.awbTry ? o.number + '-' + o.awbTry : '' }); }
+        catch (e) {
+          if (!/client_?internal_?reference/i.test(e.message)) throw e;
+          return send(res, 409, { awbExists: true, error: 'La Sameday există deja un AWB pentru comanda #' + o.number + ' (o încercare de mai devreme a ajuns la ei). Caută-l în eAWB: dacă e bun, scrie-l la colet; dacă l-ai anulat, generează altul.' });
+        }
         o.awb = r.awb; o.awbCourier = s.courier.provider; o.awbAt = new Date().toISOString(); o.awbCost = r.cost || null;
         o.awbPickup = String(cfg.pickupPoint || ''); o.awbPickupName = from ? from.name : '';
         if (o.status === 'noua') o.status = 'confirmata';
