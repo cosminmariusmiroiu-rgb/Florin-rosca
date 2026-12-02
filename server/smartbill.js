@@ -41,10 +41,11 @@ async function once(cfg, token, method, path, { query, body, raw }, cif) {
     throw new SmartBillError('Nu mă pot conecta la SmartBill (' + (e.name === 'TimeoutError' ? 'timpul a expirat' : 'rețea indisponibilă') + '). Încearcă din nou.');
   }
   if (raw && res.ok) return Buffer.from(await res.arrayBuffer());
-  let data = {};
-  try { data = JSON.parse(await res.text()); } catch (e) {}
+  let data = {}, text = '';
+  try { text = await res.text(); data = JSON.parse(text); } catch (e) {}
   if (!res.ok || (data && data.errorText)) {
-    const msg = (data && (data.errorText || data.message)) || '';
+    // without errorText SmartBill did not understand the request itself: what it answered is the only clue, so it is shown
+    const msg = (data && (data.errorText || data.message)) || String(text).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
     const err = new SmartBillError(msg ? 'SmartBill: ' + msg : raw ? 'SmartBill a răspuns cu eroarea ' + res.status : 'SmartBill: eroare ' + res.status);
     err.noFirm = noFirm(msg);
     throw err;
@@ -116,7 +117,6 @@ async function invoice(cfg, token, order) {
     ...tax,
     saveToDb: false,
     isService: !!it.service,                       // manopera (balayage, vopsit, tuns) nu are stoc
-    useStock: !!cfg.useStock && !it.service,
     warehouseName: cfg.useStock && !it.service ? (cfg.warehouseName || undefined) : undefined
   }));
   if (order.shipping > 0) {
@@ -142,6 +142,7 @@ async function invoice(cfg, token, order) {
     issueDate: today(),
     seriesName: cfg.seriesName,
     isDraft: false,
+    useStock: !!cfg.useStock && order.items.some((it) => !it.service),   // descărcarea din gestiune se cere pe document, nu pe fiecare produs
     mentions: 'Comanda online #' + order.number + (order.payment === 'card' && order.paid ? ' · achitată online cu cardul' : ''),
     sendEmail: !!(cfg.sendEmail && c.email),
     products: lines

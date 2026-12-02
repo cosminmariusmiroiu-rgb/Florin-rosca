@@ -3,6 +3,9 @@
 // Fiecare firmă are API-ul ei; datele de cont (utilizator, parolă, cheie) vin din panou și se păstrează în secrets.
 // IMPORTANT: câmpurile exacte se verifică la prima conectare cu contul real (fiecare firmă își poate schimba API-ul).
 
+const crypto = require('crypto');
+const store = require('./store');
+
 const sameDayDate = () => new Date().toISOString().slice(0, 10);
 
 class CourierError extends Error {}
@@ -12,7 +15,7 @@ async function http(url, opts = {}) {
   try {
     res = await fetch(url, { ...opts, signal: AbortSignal.timeout(25000) });
   } catch (e) {
-    throw new CourierError('Nu mă pot conecta la firma de curierat (' + (e.name === 'TimeoutError' ? 'timpul a expirat' : 'rețea indisponibilă') + ').');
+    throw new CourierError('Firma de curierat nu răspunde acum serverului site-ului (' + (e.name === 'TimeoutError' ? 'timpul a expirat' : 'rețea indisponibilă') + '). Încearcă din nou peste câteva minute.');
   }
   return res;
 }
@@ -84,20 +87,57 @@ const fan = {
 };
 
 /* ---------------- Sameday (api.sameday.ro; test: sameday-api.demo.zitec.com) ---------------- */
+// Sameday's refusals come as { message, errors: { children: { field: { errors: [...] } } } }: the fields are what tells what to fix
+function samedayWhy(d, status) {
+  const out = [];
+  (function walk(node, path) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node.errors)) node.errors.forEach((m) => out.push((path ? path + ': ' : '') + m));
+    else if (node.errors && typeof node.errors === 'object') walk(node.errors, path);
+    Object.entries(node.children || {}).forEach(([k, v]) => walk(v, path ? path + '.' + k : k));
+  })(d, '');
+  const msg = d && (d.message || d.error);
+  return [typeof msg === 'string' ? msg : '', out.slice(0, 6).join('; ')].filter(Boolean).join(' · ') || 'eroare ' + status;
+}
+const samedayTokens = new Map();   // account -> { token, exp } or { pending }
 const sameday = {
   name: 'Sameday',
   base(cfg) { return cfg.demo ? 'https://sameday-api.demo.zitec.com' : 'https://api.sameday.ro'; },
-  async token(cfg, sec) {
-    const r = await http(this.base(cfg) + '/api/authenticate?remember_me=1', { method: 'POST', headers: { 'X-Auth-Username': sec.user || '', 'X-Auth-Password': sec.pass || '' } });
-    const d = await json(r, 'Sameday');
-    if (!d.token) throw new CourierError('Sameday: autentificare eșuată (verifică utilizatorul și parola de API primite de la Sameday).');
-    return d.token;
+  // The token is kept (also across restarts) and reused until it expires: Sameday wants one login for many requests and
+  // stops answering servers that log in at every request.
+  async token(cfg, sec, renew) {
+    const key = this.base(cfg) + '|' + (sec.user || '') + '|' + crypto.createHash('sha256').update(String(sec.pass || '')).digest('hex').slice(0, 16);
+    let hit = samedayTokens.get(key);
+    if (!hit) { const saved = store.secrets().samedayToken; if (saved && saved.key === key) { hit = { token: saved.token, exp: saved.exp }; samedayTokens.set(key, hit); } }
+    if (hit && hit.pending) return hit.pending;                                   // one login at a time
+    if (!renew && hit && hit.token && hit.exp - Date.now() > 10 * 60e3) return hit.token;
+    const pending = (async () => {
+      const r = await http(this.base(cfg) + '/api/authenticate?remember_me=1', { method: 'POST', headers: { 'X-Auth-Username': sec.user || '', 'X-Auth-Password': sec.pass || '' } });
+      let d = {};
+      try { d = await r.json(); } catch (e) {}
+      if (!r.ok || !d.token) throw new CourierError(r.status === 401 || r.status === 403 || (r.ok && !d.token) ? 'Sameday: autentificare eșuată (verifică utilizatorul și parola de API primite de la Sameday).' : 'Sameday: ' + samedayWhy(d, r.status));
+      const exp = Date.parse(String(d.expire_at_utc || '').trim().replace(' ', 'T') + 'Z') || Date.now() + 6 * 3600e3;
+      samedayTokens.set(key, { token: d.token, exp });
+      const all = store.secrets(); all.samedayToken = { key, token: d.token, exp }; store.saveSecrets(all);
+      return d.token;
+    })();
+    samedayTokens.set(key, { pending });
+    try { return await pending; } catch (e) { samedayTokens.delete(key); throw e; }
   },
-  async get(cfg, sec, path) {
-    const t = await this.token(cfg, sec);
-    const r = await http(this.base(cfg) + path, { headers: { 'X-AUTH-TOKEN': t } });
-    return json(r, 'Sameday');
+  // a request with the kept token; if Sameday no longer accepts it, one fresh login and one more try
+  async req(cfg, sec, path, opts = {}) {
+    const go = async (t) => http(this.base(cfg) + path, { ...opts, headers: { ...(opts.headers || {}), 'X-AUTH-TOKEN': t } });
+    let r = await go(await this.token(cfg, sec));
+    if (r.status === 401) r = await go(await this.token(cfg, sec, true));
+    return r;
   },
+  async data(r) {
+    let d = {};
+    try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw new CourierError('Sameday: ' + samedayWhy(d, r.status));
+    return d;
+  },
+  async get(cfg, sec, path) { return this.data(await this.req(cfg, sec, path)); },
   // pickup points + services of the account, to choose them in the panel
   async options(cfg, sec) {
     const [pp, sv] = await Promise.all([this.get(cfg, sec, '/api/client/pickup-points?countPerPage=50'), this.get(cfg, sec, '/api/client/services?countPerPage=50')]);
@@ -112,7 +152,7 @@ const sameday = {
   },
   async createAwb(cfg, sec, order) {
     if (!cfg.pickupPoint) throw new CourierError('Sameday: alege punctul de ridicare în Setări → Curier.');
-    const t = await this.token(cfg, sec), p = parcel(order, cfg), c = order.customer;
+    const p = parcel(order, cfg), c = order.customer;
     const body = {
       pickupPoint: Number(cfg.pickupPoint), packageType: 0, packageNumber: 1, packageWeight: p.weight, service: Number(cfg.service) || 7,
       awbPayment: 1, cashOnDelivery: p.cod, cashOnDeliveryReturns: 0, insuredValue: 0, thirdPartyPickup: 0,
@@ -120,15 +160,13 @@ const sameday = {
       awbRecipient: { name: c.company || c.name, phoneNumber: c.phone, personType: c.cui ? 1 : 0, companyName: c.company || undefined, cui: c.cui || undefined, email: c.email || '', countyString: c.county, cityString: c.city, address: c.address },
       parcels: [{ weight: p.weight, width: 25, length: 30, height: 15 }]
     };
-    const r = await http(this.base(cfg) + '/api/awb', { method: 'POST', headers: { 'X-AUTH-TOKEN': t, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await json(r, 'Sameday');
-    if (!d.awbNumber) throw new CourierError('Sameday: AWB-ul nu a fost creat. ' + JSON.stringify(d.errors || d).slice(0, 200));
+    const d = await this.data(await this.req(cfg, sec, '/api/awb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    if (!d.awbNumber) throw new CourierError('Sameday: AWB-ul nu a fost creat. ' + samedayWhy(d, 200));
     return { awb: String(d.awbNumber), cost: d.awbCost };
   },
   async label(cfg, sec, awb) {
-    const t = await this.token(cfg, sec);
-    const r = await http(this.base(cfg) + '/api/awb/download/' + encodeURIComponent(awb) + '/A6', { headers: { 'X-AUTH-TOKEN': t } });
-    if (!r.ok) throw new CourierError('Sameday: eticheta nu a putut fi descărcată.');
+    const r = await this.req(cfg, sec, '/api/awb/download/' + encodeURIComponent(awb) + '/A6');
+    if (!r.ok) throw new CourierError('Sameday: eticheta nu a putut fi descărcată (eroare ' + r.status + ').');
     return Buffer.from(await r.arrayBuffer());
   },
   async track(cfg, sec, awb) {
