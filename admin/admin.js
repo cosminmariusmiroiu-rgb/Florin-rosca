@@ -418,6 +418,7 @@
       <div class="parcel__a">
         ${o.awb ? `<a class="btn btn--sm" href="/api/admin/orders/${o.id}/label.pdf" target="_blank" rel="noopener">🖨️ Etichetă</a><button class="btn btn--sm" type="button" data-track="${o.id}">📍 Unde e?</button>`
           : parcels.provider === 'manual' ? `<input data-awbman="${o.id}" placeholder="Scrie AWB-ul">` : `<button class="btn btn--sm btn--gold" type="button" data-awb="${o.id}">🏷️ Generează AWB</button>`}
+        ${o.invoice ? `<a class="btn btn--sm" href="/api/admin/orders/${o.id}/invoice.pdf" download="factura-${esc(o.invoice.series)}${esc(o.invoice.number)}.pdf">🧾 Descarcă factura</a>` : ''}
         <button class="btn btn--sm" type="button" data-ship="${o.id}">✓ Predat curierului</button>
       </div></article>`;
   }
