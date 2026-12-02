@@ -182,6 +182,14 @@ function mailNewOrder(order) {
   mail((s) => (s.mail.customerConfirm && order.customer.email ? mailer.templates.orderCustomer(order) : null));
   mail((s) => (s.mail.salonNotify ? mailer.templates.orderSalon(order, salonTo(s), order.origin) : null));
 }
+// the invoice for the customer, when it is issued later than the confirmation e-mail (which carries it otherwise); sent once
+function mailInvoice(order) {
+  if (order.invoiceMailAt || !order.invoice || !mailer.isEmail(order.customer.email)) return;
+  const s = store.settings();
+  if (!s.mail.enabled || !mailer.configured(s.mail, store.secrets().mailPass)) return;
+  order.invoiceMailAt = new Date().toISOString();
+  mail(() => mailer.templates.invoiceCustomer(order));
+}
 // parcel handed to the courier (sent once)
 function mailShipped(order) {
   if (order.shippedMailAt || !order.customer.email) return;
@@ -938,7 +946,7 @@ async function api(req, res, url) {
 
   // orders
   if (p === '/api/admin/orders' && m === 'GET') return ok(res, withInvoiceLinks('orders').slice().reverse());
-  const om = p.match(/^\/api\/admin\/orders\/([\w-]+)(\/invoice|\/invoice\.pdf)?$/);
+  const om = p.match(/^\/api\/admin\/orders\/([\w-]+)(\/invoice|\/invoice\.pdf|\/invoice-mail)?$/);
   if (om && !om[2] && m === 'PUT') {
     const b = await readBody(req), orders = store.read('orders', []), o = orders.find((x) => x.id === om[1]);
     if (!o) return fail(res, 404, 'Comanda nu există.');
@@ -963,8 +971,20 @@ async function api(req, res, url) {
     const orders = store.read('orders', []), o = orders.find((x) => x.id === om[1]);
     if (!o) return fail(res, 404, 'Comanda nu există.');
     if (o.invoice) return fail(res, 400, 'Comanda are deja factură.');
-    try { await issueInvoice(o); store.write('orders', orders); return ok(res, o); }
+    try { await issueInvoice(o); mailInvoice(o); store.write('orders', orders); return ok(res, o); }
     catch (e) { o.invoiceError = e.message; store.write('orders', orders); return fail(res, 400, e.message); }
+  }
+  // the invoice sent (again) to the customer's e-mail, from the panel
+  if (om && om[2] === '/invoice-mail' && m === 'POST') {
+    const orders = store.read('orders', []), o = orders.find((x) => x.id === om[1]);
+    if (!o || !o.invoice) return fail(res, 404, 'Comanda nu are factură.');
+    if (!mailer.isEmail(o.customer.email)) return fail(res, 400, 'Clientul nu a lăsat o adresă de e-mail.');
+    const s = store.settings(), pass = store.secrets().mailPass, msg = mailer.templates.invoiceCustomer(o, siteOrigin(req));
+    if (!s.mail.enabled || !mailer.configured(s.mail, pass)) return fail(res, 400, 'E-mailurile nu sunt pornite (Setări → E-mail).');
+    if (!msg) return fail(res, 400, 'Factura nu are încă adresa pentru client. Reîncarcă lista de comenzi și încearcă din nou.');
+    try { await mailer.send(s.mail, pass, msg); } catch (e) { return fail(res, 400, 'E-mailul nu a plecat: ' + e.message); }
+    o.invoiceMailAt = new Date().toISOString(); store.write('orders', orders);
+    return ok(res, o);
   }
   if (om && om[2] === '/invoice.pdf' && m === 'GET') {
     const o = store.read('orders', []).find((x) => x.id === om[1]);

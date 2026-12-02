@@ -148,7 +148,7 @@ const payLine = (o) => (o.payment === 'card'
   : 'Plata: <b>ramburs</b> – plătești ' + lei(o.total) + ' la primirea coletului.');
 const addr = (c) => esc(c.address) + ', ' + esc(c.city) + ', jud. ' + esc(c.county);
 // the customer's private link to the invoice PDF (only when the invoice exists and the site address is known)
-const invoiceUrl = (o) => (o.invoice && o.invoice.token && o.origin ? o.origin + '/factura/' + o.invoice.token + '.pdf' : '');
+const invoiceUrl = (o, site) => (o.invoice && o.invoice.token && (o.origin || site) ? (o.origin || site) + '/factura/' + o.invoice.token + '.pdf' : '');
 const plain = (h) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&');
 
 const templates = {
@@ -162,6 +162,18 @@ const templates = {
         '<p><b>Livrare la:</b><br>' + esc(c.name) + ', ' + esc(c.phone) + '<br>' + addr(c) + '</p>' +
         '<p>Pentru orice întrebare ne poți suna la <b>' + PHONE + '</b>.</p>'),
       text: 'Mulțumim! Am primit comanda #' + o.number + '.\n\n' + itemsText(o) + '\n\n' + plain(payLine(o)) + '\n\nLivrare la: ' + c.name + ', ' + c.phone + ', ' + c.address + ', ' + c.city + ', jud. ' + c.county + (invoiceUrl(o) ? '\n\nFactura: ' + invoiceUrl(o) : '') + '\n\nÎntrebări: ' + PHONE
+    };
+  },
+  // to the customer, when the invoice is issued after the confirmation e-mail had already left (or is sent again from the panel)
+  invoiceCustomer(o, site) {
+    const url = invoiceUrl(o, site), name = o.invoice ? o.invoice.series + ' ' + o.invoice.number : '';
+    if (!url) return null;
+    return {
+      to: o.customer.email, subject: 'Factura pentru comanda ta #' + o.number + ' – Florin Roșca Luxury Hair',
+      html: layout('Factura pentru comanda #' + o.number, '<p>Bună ziua! Îți trimitem factura pentru comanda ta #' + o.number + '.</p>' +
+        '<p><a href="' + esc(url) + '" style="display:inline-block;background:#c9a24a;color:#14100a;text-decoration:none;padding:11px 20px;border-radius:9px;font-weight:bold">Descarcă factura ' + esc(name) + '</a></p>' +
+        '<p>Pentru orice întrebare ne poți suna la <b>' + PHONE + '</b>.</p>'),
+      text: 'Bună ziua! Îți trimitem factura ' + name + ' pentru comanda ta #' + o.number + ':\n' + url + '\n\nÎntrebări: ' + PHONE
     };
   },
   // to the salon, for every new order that has to be prepared

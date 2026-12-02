@@ -440,7 +440,7 @@
   function bindParcels() {
     $$('[data-pick]').forEach((sel) => sel.addEventListener('change', () => { pickSel[sel.dataset.pick] = sel.value; }));
     if ($('#pickAll')) $('#pickAll').addEventListener('change', (e) => { if (e.target.value) $$('[data-pick]').forEach((sel) => { sel.value = e.target.value; pickSel[sel.dataset.pick] = sel.value; }); });
-    $$('[data-awb]').forEach((b) => b.addEventListener('click', () => {
+    $$('#parcelGroups [data-awb]').forEach((b) => b.addEventListener('click', () => {
       const from = pickFor(b.dataset.awb);
       if (from === null) return;
       busy(b, () => makeAwb(b.dataset.awb, from));
@@ -796,7 +796,8 @@
     $('#ordList').innerHTML = list.map((o) => {
       const c = o.customer;
       const inv = o.invoice
-        ? `Factura <b>${esc(o.invoice.series)} ${esc(o.invoice.number)}</b> · <a href="/api/admin/orders/${o.id}/invoice.pdf" target="_blank" rel="noopener">PDF ↗</a> ${o.invoice.token ? waInvoice(o.invoice, c.phone, c.name, 'comanda #' + o.number) : ''}`
+        ? `Factura <b>${esc(o.invoice.series)} ${esc(o.invoice.number)}</b> · <a href="/api/admin/orders/${o.id}/invoice.pdf" target="_blank" rel="noopener">PDF ↗</a> ${o.invoice.token ? waInvoice(o.invoice, c.phone, c.name, 'comanda #' + o.number) : ''}
+          ${c.email ? `<br><button class="btn btn--sm" data-invmail="${o.id}" type="button">✉️ ${o.invoiceMailAt ? 'Trimite din nou pe e-mail' : 'Trimite factura pe e-mail'}</button>${o.invoiceMailAt ? ` <span class="muted">trimisă ${when(o.invoiceMailAt)}</span>` : ''}` : ''}`
         : `<button class="btn btn--sm btn--gold" data-inv="${o.id}" type="button">Emite factura în SmartBill</button>${o.invoiceError ? `<div class="err">${esc(o.invoiceError)}</div>` : ''}`;
       return `<article class="ord">
         <div class="ord__head"><h3>Comanda #${o.number} · ${lei(o.total)}</h3><span class="status status--${o.status}">${ST[o.status] || o.status}</span></div>
@@ -814,7 +815,12 @@
     }).join('');
     $$('[data-st]').forEach((s) => s.addEventListener('change', () => saveOrder(s.dataset.st, { status: s.value })));
     $$('[data-paid]').forEach((b) => b.addEventListener('click', () => { if (confirm('Marchezi comanda ca plătită? Va apărea la colete de pregătit.')) saveOrder(b.dataset.paid, { paid: true }); }));
-    $$('[data-awb]').forEach((s) => s.addEventListener('change', () => saveOrder(s.dataset.awb, { awb: s.value })));
+    $$('#ordList [data-awb]').forEach((s) => s.addEventListener('change', () => saveOrder(s.dataset.awb, { awb: s.value })));
+    $$('[data-invmail]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      try { await api('admin/orders/' + b.dataset.invmail + '/invoice-mail', { method: 'POST' }); toast('Factura a plecat pe e-mailul clientului.'); }
+      catch (e) { toast(e.message); }
+      await loaders.comenzi();
+    })));
     $$('[data-inv]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
       try { await api('admin/orders/' + b.dataset.inv + '/invoice', { method: 'POST' }); toast('Factura a fost emisă în SmartBill.'); }
       catch (e) { toast(e.message); }
