@@ -74,7 +74,74 @@
     $('#login').hidden = true; $('#app').hidden = false;
     const t = location.hash.slice(1);
     go(loaders[t] ? t : 'acasa');
+    if (t !== 'atentie') api('admin/alerts').then((a) => atPill(a.count)).catch(() => {});
   }
+  // a tap on a notification, with the panel already open: go to its section
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { const t = e.data && e.data.go; if (t && loaders[t] && !$('#app').hidden) go(t); });
+
+  /* ---------- Atenție: problems + notifications on the phone ---------- */
+  function atPill(n) { const b = $('#navAtentie'); b.hidden = !n; b.textContent = n; }
+  function atRender(a) {
+    atPill(a.count);
+    $('#atList').innerHTML = a.items.length ? a.items.map((x) => `<div class="at at--${esc(x.level)}"><b>${esc(x.icon || '⚠️')} ${esc(x.title)}</b><p>${esc(x.text || '')}</p>
+      <div class="row">${x.tab ? `<button class="btn btn--sm btn--gold" type="button" data-at-go="${esc(x.tab)}">Deschide</button>` : ''}${x.dismiss ? `<button class="btn btn--sm" type="button" data-at-done="${esc(x.key)}">Am rezolvat</button>` : ''}</div></div>`).join('')
+      : '<div class="at__ok">✅ Nicio problemă acum. Facturile, bonurile, coletele și legăturile sunt în regulă.</div>';
+    $$('[data-at-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.atGo)));
+    $$('[data-at-done]').forEach((b) => b.addEventListener('click', async () => {
+      try { atRender(await busy(b, () => api('admin/alerts/done', { method: 'POST', body: { key: b.dataset.atDone } }))); } catch (e) { toast(e.message); }
+    }));
+  }
+  loaders.atentie = async () => { pushPaint().catch(() => {}); atRender(await api('admin/alerts')); };
+
+  const pushCan = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushSub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  const keyBytes = (k) => { const s = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - k.length % 4) % 4)); return Uint8Array.from(s, (ch) => ch.charCodeAt(0)); };
+  async function pushPaint() {
+    const st = $('#pushState'), on = $('#pushOn'), off = $('#pushOff'), test = $('#pushTest');
+    const what = 'Primești o notificare la fiecare comandă nouă și când apare o problemă în lista de mai sus.';
+    on.hidden = off.hidden = test.hidden = true;
+    if (!pushCan) {
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      st.textContent = ios && !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone)
+        ? 'Pe iPhone, notificările merg doar din aplicația pusă pe ecranul principal: în Safari apasă Partajare → „Adaugă pe ecranul principal”, deschide aplicația de acolo și revino aici.'
+        : 'Acest browser nu poate primi notificări. Deschide panoul în Chrome sau Safari (pe iPhone, din aplicația de pe ecranul principal).';
+      return;
+    }
+    if (Notification.permission === 'denied') { st.textContent = 'Notificările sunt blocate pentru acest site în setările telefonului sau ale browserului. Permite-le de acolo, apoi revino aici.'; return; }
+    const sub = await pushSub();
+    if (sub && Notification.permission === 'granted') {
+      // the server may have lost it (or the keys changed): hand it over again, quietly
+      api('admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), device: navigator.userAgent } }).catch(() => {});
+      st.textContent = '✅ Notificările sunt pornite pe acest dispozitiv. ' + what; off.hidden = test.hidden = false;
+    } else { st.textContent = what + ' Se pornesc separat pe fiecare telefon sau calculator.'; on.hidden = false; }
+  }
+  $('#pushOn').addEventListener('click', async (e) => {
+    const msg = $('#pushMsg'); msg.textContent = '';
+    try {
+      await busy(e.target, async () => {
+        if ((await Notification.requestPermission()) !== 'granted') throw new Error('Nu ai permis notificările. Fără acordul tău telefonul nu le arată.');
+        const { key } = await api('admin/push'), reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (sub && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== key) { await sub.unsubscribe(); sub = null; }
+        if (!sub) {
+          try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }); }
+          catch (x) { throw new Error('Acest dispozitiv nu a putut porni notificările (' + (x && x.message ? x.message : 'motiv necunoscut') + '). Verifică dacă notificările sunt permise pentru aplicație și încearcă din nou.'); }
+        }
+        await api('admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), device: navigator.userAgent } });
+      });
+      await pushPaint(); note(msg, 'Gata. Apasă „Trimite o notificare de probă” ca să vezi cum arată.', true);
+    } catch (x) { note(msg, x.message || 'Notificările nu au putut fi pornite.', false); }
+  });
+  $('#pushTest').addEventListener('click', async (e) => {
+    const msg = $('#pushMsg'); msg.textContent = '';
+    try { const sub = await pushSub(); await busy(e.target, () => api('admin/push/test', { method: 'POST', body: { endpoint: sub && sub.endpoint } })); note(msg, 'Trimisă. Ar trebui să apară în câteva secunde.', true); }
+    catch (x) { note(msg, x.message, false); }
+  });
+  $('#pushOff').addEventListener('click', async (e) => {
+    const msg = $('#pushMsg'); msg.textContent = '';
+    try { await busy(e.target, async () => { const sub = await pushSub(); if (sub) { await api('admin/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); } }); await pushPaint(); note(msg, 'Notificările sunt oprite pe acest dispozitiv.', true); }
+    catch (x) { note(msg, x.message, false); }
+  });
 
   /* ---------- dashboard ---------- */
   loaders.acasa = async () => {
@@ -85,8 +152,10 @@
     const chat = s.chat || { today: 0, calls: 0, unanswered: 0 };
     $('#navChat').hidden = !chat.calls; $('#navChat').textContent = chat.calls;
     $('#navColete').hidden = !s.parcels; $('#navColete').textContent = s.parcels;
+    atPill(s.attention || 0);
     // every section, by name, with what needs attention
     $('#homeTiles').innerHTML = [
+      ['atentie', '⚠️', 'Atenție', s.attention, s.attention ? (s.attention === 1 ? 'o problemă de văzut' : s.attention + ' probleme de văzut') : 'nicio problemă'],
       ['colete', '🚚', 'Colete de pregătit', s.parcels, s.parcels ? s.parcels + ' de pregătit' : 'niciunul acum'],
       ['comenzi', '🧾', 'Comenzi online', s.newOrders, s.newOrders ? s.newOrders + ' noi' : 'toate comenzile'],
       ['vanzare', '💳', 'Vânzare în salon', 0, 'treci o vânzare'],

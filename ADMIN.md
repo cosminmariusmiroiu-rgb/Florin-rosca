@@ -61,6 +61,14 @@ Cum merge: la „Vândut”, aplicația cere bonul de la SmartBill (pe casa de m
 - **WhatsApp**: lângă factura fiecărei comenzi de pe site apare **Trimite factura pe WhatsApp**. Se deschide WhatsApp cu mesajul gata scris și linkul facturii; apeși doar „Trimite”.
 - Linkul facturii (`/factura/….pdf`) este privat: îl are doar cine primește mesajul și nu apare în Google.
 
+## Atenție și notificări pe telefon
+
+Rubrica **Atenție** din panou adună problemele de care trebuie să afle salonul: facturi sau bonuri fiscale care nu s-au emis, bonuri care nu au ieșit la casa de marcat, comenzi rămase fără factură sau fără AWB, o plată cu altă sumă decât comanda, cereri de retragere noi, stoc epuizat și legături căzute (SmartBill, curier, e-mail, plata cu cardul). Legăturile cu SmartBill și cu firma de curierat sunt verificate de câteva ori pe zi. Atenționările despre o comandă sau o vânzare se pot închide cu „Am rezolvat” (de exemplu, când factura a fost făcută de mână în SmartBill).
+
+Tot acolo se pornesc **notificările**: la fiecare comandă nouă și la fiecare problemă nouă, telefonul primește o notificare, chiar cu aplicația închisă. Se pornesc separat pe fiecare telefon sau calculator, din butonul „Pornește notificările pe acest dispozitiv”. Pe iPhone merg doar din aplicația pusă pe ecranul principal (Safari → Partajare → „Adaugă pe ecranul principal”).
+
+Site-ul nu poate vedea răspunsul ANAF la e-Facturi și nici legătura dintre SmartBill și bancă: pentru ele SmartBill trimite e-mail. Ca e-Factura să nu fie refuzată, comenzile din București cer sectorul, care ajunge pe factură ca localitate.
+
 ## Plata cu cardul (EuPlătesc), Apple Pay și Google Pay
 1. Din contul de comerciant EuPlătesc (manager.euplatesc.ro) copiezi **Merchant ID-ul (MID)** și **cheia (KEY)**.
 2. În panou: **Plăți card & e-mail**. Completezi MID-ul și cheia, bifezi **„Clienții pot plăti cu cardul pe site”** și apeși **„Salvează”**.

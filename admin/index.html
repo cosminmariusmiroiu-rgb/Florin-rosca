@@ -36,6 +36,7 @@
       <a class="side__brand" href="../" target="_blank" rel="noopener"><img src="../assets/img/logo-mark.webp" alt="" width="34" height="34"><span>Florin Roșca<small>Administrare</small></span></a>
       <nav class="side__nav" id="nav">
         <button data-tab="acasa" class="is-on">🏠 <span>Acasă</span></button>
+        <button data-tab="atentie">⚠️ <span>Atenție</span><b class="pill" id="navAtentie" hidden></b></button>
         <button data-tab="vanzare">💳 <span>Vânzare salon</span></button>
         <button data-tab="colete">🚚 <span>Colete</span><b class="pill" id="navColete" hidden></b></button>
         <button data-tab="stoc">📦 <span>Stoc</span></button>
@@ -68,6 +69,20 @@
         <div class="split" id="sumSplit"></div>
         <div class="cards" id="sumCards"></div>
         <div class="panel" id="sumAlerts"></div>
+      </section>
+
+      <!-- ATENȚIE -->
+      <section data-view="atentie" hidden>
+        <h2>Atenție</h2>
+        <p class="muted">Aici apar problemele de care trebuie să afli: facturi sau bonuri care nu s-au emis, colete care așteaptă prea mult, legături căzute (SmartBill, curier, e-mail, plata cu cardul).</p>
+        <div id="atList"></div>
+        <div class="panel" id="pushBox">
+          <h3>🔔 Notificări pe telefon</h3>
+          <p class="muted" id="pushState">Primești o notificare la fiecare comandă nouă și când apare o problemă în lista de mai sus.</p>
+          <div class="row"><button class="btn btn--gold" type="button" id="pushOn" hidden>Pornește notificările pe acest dispozitiv</button><button class="btn" type="button" id="pushTest" hidden>Trimite o notificare de probă</button><button class="btn" type="button" id="pushOff" hidden>Oprește pe acest dispozitiv</button></div>
+          <p class="note" id="pushMsg" role="status"></p>
+        </div>
+        <p class="muted at__foot">Ce nu poate vedea site-ul: răspunsul ANAF la e-Facturi și legătura dintre SmartBill și bancă. Pentru ele SmartBill trimite e-mail, iar starea lor se vede în contul SmartBill.</p>
       </section>
 
       <!-- VÂNZARE ÎN SALON -->

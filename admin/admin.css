@@ -368,3 +368,13 @@ b.low { color: var(--red); } b.okk { color: var(--green); }
 .rc--ok { color: #1f7a4a; } .rc--wait { color: #a15c00; }
 .casa { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line, #e4dfd3); border-radius: 18px; margin: 4px 0 8px; }
 .casa__st { display: grid; gap: 8px; font-size: 14px; }
+
+/* Atenție: problemele de care trebuie să afle salonul */
+.at { background: var(--card); border-radius: 20px; padding: 14px 16px; box-shadow: var(--shadow); margin-top: 12px; border-left: 5px solid #e0a12b; display: grid; gap: 6px; }
+.at--bad { border-left-color: var(--red); }
+.at--info { border-left-color: var(--line); }
+.at b { font-size: 16px; line-height: 1.35; }
+.at p { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.at .row { margin-top: 4px; }
+.at__ok { background: var(--card); border-radius: 20px; padding: 18px; box-shadow: var(--shadow); margin-top: 12px; border-left: 5px solid var(--green); font-weight: 600; }
+.at__foot { margin-top: 16px; font-size: 13px; }

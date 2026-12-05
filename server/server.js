@@ -13,6 +13,7 @@ const ep = require('./euplatesc');
 const mailer = require('./mailer');
 const gemini = require('./gemini');
 const addr = require('./address');
+const push = require('./push');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = store.ROOT;
@@ -182,6 +183,15 @@ function mail(build) {
 function mailNewOrder(order) {
   mail((s) => (s.mail.customerConfirm && order.customer.email ? mailer.templates.orderCustomer(order) : null));
   mail((s) => (s.mail.salonNotify ? mailer.templates.orderSalon(order, salonTo(s), order.origin) : null));
+  try {   // the notification on the phone; whatever happens to it, the order goes on
+    const pieces = order.items.reduce((a, i) => a + i.qty, 0);
+    push.notify({
+      title: '🛍️ Comandă nouă #' + order.number + ' · ' + leiText(order.total),
+      body: [order.customer.name, pieces + (pieces === 1 ? ' produs' : ' produse'), order.payment === 'card' ? 'plătită cu cardul' : 'ramburs', order.customer.city].filter(Boolean).join(' · '),
+      url: './#comenzi', tag: 'order-' + order.number
+    }, pushSubject()).catch(() => {});
+  } catch (e) { console.error('notificare:', e.message); }
+  setTimeout(() => watchAlerts().catch(() => {}), 20e3).unref();   // e.g. its invoice could not be issued
 }
 // the invoice for the customer, when it is issued later than the confirmation e-mail (which carries it otherwise); sent once
 function mailInvoice(order) {
@@ -368,6 +378,118 @@ async function issueSaleReceipt(sale, canPrint) {
   sale.receiptError = null;
   return r.text;
 }
+
+
+/* ---------- "Atenție": what went wrong and somebody has to find out about ---------- */
+const leiText = (n) => (Number(n) || 0).toFixed(2).replace('.', ',') + ' lei';
+const pushSubject = () => { const from = store.settings().mail.from; return 'mailto:' + (mailer.isEmail(from) ? from : 'contact@florinrosca.ro'); };
+
+// Live checks of the connections, a few times a day: a token or a password that no longer works shows up here, not at the next
+// order. One failed try is not reported (the network may have blinked): only the second one in a row is.
+const health = { smartbill: null, courier: null };
+async function checkHealth() {
+  const s = store.settings(), sec = store.secrets(), at = new Date().toISOString();
+  const run = async (name, on, test) => {
+    if (!on) { health[name] = null; return; }
+    try { await test(); health[name] = { ok: true, fails: 0, at }; }
+    catch (e) { health[name] = { ok: false, fails: ((health[name] || {}).fails || 0) + 1, err: e.message, at }; }
+  };
+  await run('smartbill', !!(s.smartbill.email && s.smartbill.cif && sec.smartbillToken), () => sb.test(s.smartbill, sec.smartbillToken));
+  const c = s.courier || {}, cs = sec.courier || {};
+  await run('courier', !!(c.provider && c.provider !== 'manual' && cs.user), () => courier.get(c.provider).test(c, cs));
+  const failing = [health.smartbill, health.courier].some((h) => h && !h.ok);
+  setTimeout(() => checkHealth().catch(() => {}), failing ? 10 * 60e3 : 6 * 3600e3).unref();
+  if (failing) watchAlerts().catch(() => {});
+}
+setTimeout(() => checkHealth().catch(() => {}), 90e3).unref();
+const down = (h) => !!(h && !h.ok && h.fails >= 2);
+
+// The list shown in the panel under "Atenție". level: bad (something failed), warn (needs a look), info (good to know; not counted).
+// Alerts about one order or sale can be put aside from the panel ("Am rezolvat"), e.g. when the invoice was made by hand in SmartBill.
+function alerts() {
+  const s = store.settings(), sec = store.secrets(), now = Date.now(), done = store.read('alerts-done', {}), out = [];
+  const add = (a) => { if (!(a.dismiss && done[a.key])) out.push(a); };
+  const age = (d) => now - Date.parse(d);
+  const days = (d) => Math.max(1, Math.floor(age(d) / 864e5));
+  const sbOn = !!(s.smartbill.email && s.smartbill.cif && sec.smartbillToken);
+
+  for (const o of store.read('orders', [])) {
+    if (o.status === 'anulata' || !(age(o.createdAt) < 60 * 864e5)) continue;
+    if (o.pay && o.pay.status === 'suma-diferita') {   // money arrived, but not the order's total: the order stays unpaid until somebody looks
+      add({ key: 'pay-sum-' + o.number, level: 'bad', icon: '💳', title: 'Plata comenzii #' + o.number + ' are altă sumă decât comanda', text: (o.pay.message || '') + ' Verifică plata în contul EuPlătesc înainte să trimiți coletul.', tab: 'comenzi', dismiss: true });
+    }
+    if (awaitingPay(o)) continue;
+    const since = o.paidAt || o.createdAt;
+    if (!o.invoice && o.invoiceError) {
+      add({ key: 'inv-order-' + o.number, level: 'bad', icon: '🧾', title: 'Factura pentru comanda #' + o.number + ' nu s-a emis', text: o.invoiceError + ' — După ce rezolvi cauza, emite factura din Comenzi.', tab: 'comenzi', dismiss: true });
+    } else if (!o.invoice && sbOn && (s.smartbill.autoInvoice ? age(since) > 15 * 60e3 : (o.status === 'expediata' || age(since) > 2 * 864e5))) {
+      add({ key: 'noinv-order-' + o.number, level: 'warn', icon: '🧾', title: 'Comanda #' + o.number + ' nu are factură', text: (o.status === 'expediata' ? 'Coletul a plecat, dar factura nu a fost emisă.' : 'Comanda este din ' + new Date(since).toLocaleDateString('ro-RO', { timeZone: 'Europe/Bucharest' }) + ' și factura nu a fost emisă.') + ' Emite-o din Comenzi.', tab: 'comenzi', dismiss: true });
+    }
+    if ((o.status === 'noua' || o.status === 'confirmata') && !o.awb && age(since) > 864e5) {
+      add({ key: 'awb-' + o.number, level: 'warn', icon: '🚚', title: 'Comanda #' + o.number + ' așteaptă de ' + days(since) + (days(since) === 1 ? ' zi' : ' zile') + ' fără AWB', text: 'Coletul nu are încă AWB, deci nu a plecat spre clientă.', tab: 'colete', dismiss: true });
+    }
+  }
+
+  for (const x of store.read('sales', [])) {
+    if (x.cancelled || !(age(x.createdAt) < 60 * 864e5)) continue;
+    if (!x.invoice && x.invoiceError) {
+      add({ key: 'inv-sale-' + x.number, level: 'bad', icon: '🧾', title: 'Factura pentru vânzarea din salon #' + x.number + ' nu s-a emis', text: x.invoiceError, tab: 'vanzare', dismiss: true });
+    }
+    if (!x.receipt && x.receiptError) {
+      add({ key: 'rc-sale-' + x.number, level: 'bad', icon: '🧾', title: 'Bonul fiscal pentru vânzarea din salon #' + x.number + ' nu s-a emis', text: x.receiptError, tab: 'vanzare', dismiss: true });
+    } else if (x.receipt && !x.receipt.printedAt && age(x.receipt.at) > 5 * 60e3) {
+      add({ key: 'rc-print-' + x.number, level: 'bad', icon: '🖨️', title: 'Bonul pentru vânzarea din salon #' + x.number + ' nu a ieșit la casa de marcat', text: 'Bonul este înregistrat în SmartBill, dar casa de marcat nu l-a tipărit. Deschide panoul pe calculatorul din salon: bonul pleacă singur spre casa de marcat.', tab: 'vanzare', dismiss: true });
+    }
+  }
+
+  for (const w of store.read('withdrawals', [])) {
+    if (w.status === 'noua') add({ key: 'ret-' + w.id, level: 'warn', icon: '↩️', title: 'Cerere de retragere (retur) pentru comanda #' + w.order, text: 'Primită ' + new Date(w.at).toLocaleDateString('ro-RO', { timeZone: 'Europe/Bucharest' }) + ' de la ' + (w.name || w.email) + '. Banii se întorc în cel mult 14 zile de la cerere.', tab: 'comenzi' });
+  }
+
+  if (!sbOn) {
+    add({ key: 'sb-off', level: 'bad', icon: '🔗', title: 'SmartBill nu este conectat', text: 'Fără această legătură nu se emit facturi și bonuri fiscale și stocul nu se actualizează.', tab: 'smartbill' });
+  } else {
+    if (down(health.smartbill)) add({ key: 'sb-down', level: 'bad', icon: '🔗', title: 'Legătura cu SmartBill nu mai merge', text: health.smartbill.err + ' — Verifică e-mailul, CIF-ul și token-ul API din pagina SmartBill.', tab: 'smartbill' });
+    if (!s.smartbill.autoInvoice && s.smartbill.autoInvoiceHeld) add({ key: 'sb-held', level: 'warn', icon: '🧾', title: 'Facturile nu se mai emit automat', text: 'Emiterea automată a fost oprită la schimbarea TVA-ului. Până o pornești din pagina SmartBill, fiecare factură se emite de mână din Comenzi.', tab: 'smartbill' });
+    if (s.smartbill.lastSyncError) add({ key: 'sb-sync', level: 'warn', icon: '📦', title: 'Stocul nu s-a putut actualiza din SmartBill', text: String(s.smartbill.lastSyncError), tab: 'smartbill' });
+  }
+
+  if (s.mail.enabled && !mailer.configured(s.mail, sec.mailPass)) add({ key: 'mail-off', level: 'bad', icon: '✉️', title: 'E-mailurile automate nu pot pleca', text: 'E-mailurile sunt pornite, dar datele contului de e-mail nu sunt complete. Clientele nu primesc confirmarea comenzii.', tab: 'plati' });
+  else if (s.mail.lastError) add({ key: 'mail-err', level: 'bad', icon: '✉️', title: 'Ultimul e-mail nu a putut fi trimis', text: String(s.mail.lastError), tab: 'plati' });
+
+  if (s.pay.enabled && !payReady(s)) add({ key: 'pay-off', level: 'bad', icon: '💶', title: 'Plata cu cardul nu funcționează', text: 'Plata cu cardul este pornită, dar datele EuPlătesc nu sunt complete. Clientele nu pot plăti cu cardul.', tab: 'plati' });
+  if (!s.shopEnabled) add({ key: 'shop-off', level: 'warn', icon: '🛍️', title: 'Comenzile online sunt oprite', text: 'Magazinul arată produsele, dar nu primește comenzi. Le pornești din „Magazin & cont”.', tab: 'setari' });
+  else if (!s.codEnabled && !payReady(s)) add({ key: 'shop-nopay', level: 'bad', icon: '🛍️', title: 'Magazinul nu are nicio metodă de plată', text: 'Rambursul este oprit și plata cu cardul nu este pornită, deci nimeni nu poate trimite o comandă.', tab: 'setari' });
+
+  const c = s.courier || {}, cs = sec.courier || {};
+  if (c.provider && c.provider !== 'manual') {
+    if (!cs.user) add({ key: 'courier-off', level: 'warn', icon: '🚚', title: 'Curierul nu este conectat', text: 'Lipsesc datele de API ale firmei de curierat, deci AWB-urile nu se pot genera din panou.', tab: 'colete' });
+    else if (down(health.courier)) add({ key: 'courier-down', level: 'bad', icon: '🚚', title: 'Legătura cu firma de curierat nu mai merge', text: health.courier.err, tab: 'colete' });
+    else if (c.provider === 'sameday' && !c.pickupPoint) add({ key: 'courier-pickup', level: 'warn', icon: '🚚', title: 'Nu este ales punctul de ridicare Sameday', text: 'Fără el nu se poate genera niciun AWB. Îl alegi în Colete → Setări curier.', tab: 'colete' });
+  }
+
+  const empty = store.products().filter((x) => x.active && !x.service && x.stock != null && x.stock <= 0);
+  if (empty.length) add({ key: 'stock0', level: 'warn', icon: '📦', title: empty.length === 1 ? 'Un produs are stocul epuizat' : empty.length + ' produse au stocul epuizat', text: empty.slice(0, 6).map((x) => x.name + (x.size ? ' ' + x.size : '')).join(', ') + (empty.length > 6 ? ' și altele' : '') + '. În magazin apar ca „Stoc epuizat”.', tab: 'stoc' });
+
+  if (receiptsOn() && !casaOnline()) add({ key: 'casa-off', level: 'info', icon: '🖨️', title: 'Calculatorul cu casa de marcat nu este conectat acum', text: 'Bonurile fiscale se tipăresc doar cât panoul este deschis pe calculatorul din salon.', tab: 'vanzare' });
+
+  const rank = { bad: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+const alertCount = (list) => list.filter((a) => a.level !== 'info').length;
+
+// A problem that was not there at the last look goes to the phones as a notification (once; again only if it comes back later).
+async function watchAlerts() {
+  const list = alerts().filter((a) => a.level !== 'info'), seen = store.read('alerts-seen', {}), next = {}, fresh = [];
+  for (const a of list) { next[a.key] = seen[a.key] || new Date().toISOString(); if (!seen[a.key]) fresh.push(a); }
+  if (Object.keys(next).sort().join('|') !== Object.keys(seen).sort().join('|')) store.write('alerts-seen', next);
+  if (!fresh.length || !push.count()) return;
+  await push.notify(fresh.length === 1
+    ? { title: '⚠️ ' + fresh[0].title, body: String(fresh[0].text || '').slice(0, 180), url: './#atentie', tag: 'alert-' + fresh[0].key }
+    : { title: '⚠️ ' + fresh.length + ' probleme noi în panou', body: fresh.map((a) => a.title).join(' · ').slice(0, 220), url: './#atentie', tag: 'alerts' }, pushSubject());
+}
+setInterval(() => watchAlerts().catch(() => {}), 5 * 60e3).unref();
+setTimeout(() => watchAlerts().catch(() => {}), 2 * 60e3).unref();
 
 async function placeOrder(body, origin) {
   const settings = store.settings();
@@ -755,8 +877,33 @@ async function api(req, res, url) {
       salon: periodStats(store.read('sales', []).filter((x) => !x.cancelled)),
       online: periodStats(orders.filter((o) => o.status !== 'anulata' && !awaitingPay(o))),
       lowStock: products.filter((x) => x.active && x.stock != null && x.stock <= 3).map((x) => ({ name: x.name, size: x.size, stock: x.stock })),
-      smartbill: { configured: !!(s.smartbill.email && s.smartbill.cif && store.secrets().smartbillToken), lastSync: s.smartbill.lastSync, lastSyncError: s.smartbill.lastSyncError }
+      smartbill: { configured: !!(s.smartbill.email && s.smartbill.cif && store.secrets().smartbillToken), lastSync: s.smartbill.lastSync, lastSyncError: s.smartbill.lastSyncError },
+      attention: alertCount(alerts())
     });
+  }
+
+  // "Atenție": the problems + putting one aside
+  if (p === '/api/admin/alerts' && m === 'GET') { const items = alerts(); return ok(res, { items, count: alertCount(items) }); }
+  if (p === '/api/admin/alerts/done' && m === 'POST') {
+    const key = str((await readBody(req, 2000)).key, 80), hit = alerts().find((a) => a.key === key && a.dismiss);
+    if (!hit) return fail(res, 404, 'Atenționarea nu mai există.');
+    const done = store.read('alerts-done', {}); done[key] = new Date().toISOString();
+    const keys = Object.keys(done); for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete done[k];
+    store.write('alerts-done', done);
+    const items = alerts(); return ok(res, { items, count: alertCount(items) });
+  }
+  // notifications on the phone (the panel's app)
+  if (p === '/api/admin/push' && m === 'GET') return ok(res, { key: push.keys().publicKey, devices: push.count() });
+  if (p === '/api/admin/push/subscribe' && m === 'POST') {
+    try { const b = await readBody(req, 6000); push.subscribe(b.subscription, b.device); return ok(res, { ok: true, devices: push.count() }); }
+    catch (e) { return fail(res, 400, e.message); }
+  }
+  if (p === '/api/admin/push/unsubscribe' && m === 'POST') { push.unsubscribe(str((await readBody(req, 3000)).endpoint, 1000)); return ok(res, { ok: true, devices: push.count() }); }
+  if (p === '/api/admin/push/test' && m === 'POST') {
+    const endpoint = str((await readBody(req, 3000)).endpoint, 1000);
+    if (!push.has(endpoint)) return fail(res, 400, 'Acest telefon nu mai este abonat. Pornește din nou notificările.');
+    const r = await push.notify({ title: '🔔 Notificările funcționează', body: 'Așa vei afla de comenzile noi și de problemele din panou.', url: './#atentie', tag: 'test' }, pushSubject(), endpoint);
+    return r.sent ? ok(res, { ok: true }) : fail(res, 502, r.error ? 'Notificarea nu a putut fi trimisă: ' + r.error + '.' : 'Acest telefon nu mai primește notificări. Pornește-le din nou.');
   }
 
   // products
