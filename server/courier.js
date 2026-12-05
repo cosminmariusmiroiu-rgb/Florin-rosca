@@ -5,6 +5,7 @@
 
 const crypto = require('crypto');
 const store = require('./store');
+const addr = require('./address');
 
 const sameDayDate = () => new Date().toISOString().slice(0, 10);
 
@@ -49,7 +50,7 @@ const fan = {
   },
   async test(cfg, sec) { await this.token(cfg, sec); return 'Autentificare reușită la FAN Courier.'; },
   async createAwb(cfg, sec, order) {
-    const t = await this.token(cfg, sec), p = parcel(order, cfg), c = order.customer;
+    const t = await this.token(cfg, sec), p = parcel(order, cfg), c = order.customer, to = addr.courierPlace(c);
     const body = {
       clientId: Number(cfg.clientId) || cfg.clientId,
       shipments: [{
@@ -60,7 +61,7 @@ const fan = {
         },
         recipient: {
           name: c.company || c.name, phone: c.phone, email: c.email || '',
-          address: { county: c.county, locality: c.city, street: c.address, streetNo: '', zipCode: '' }
+          address: { county: to.county, locality: to.city, street: to.address, streetNo: '', zipCode: '' }
         }
       }]
     };
@@ -152,12 +153,12 @@ const sameday = {
   },
   async createAwb(cfg, sec, order) {
     if (!cfg.pickupPoint) throw new CourierError('Sameday: alege punctul de ridicare în Setări → Curier.');
-    const p = parcel(order, cfg), c = order.customer;
+    const p = parcel(order, cfg), c = order.customer, to = addr.courierPlace(c);
     const body = {
       pickupPoint: Number(cfg.pickupPoint), packageType: 0, packageNumber: 1, packageWeight: p.weight, service: Number(cfg.service) || 7,
       awbPayment: 1, cashOnDelivery: p.cod, cashOnDeliveryReturns: 0, insuredValue: 0, thirdPartyPickup: 0,
       observation: 'Comanda #' + order.number + (c.notes ? ' · ' + c.notes : ''), clientInternalReference: String(order.awbRef || order.number),
-      awbRecipient: { name: c.company || c.name, phoneNumber: c.phone, personType: c.cui ? 1 : 0, companyName: c.company || undefined, cui: c.cui || undefined, email: c.email || '', countyString: c.county, cityString: c.city, address: c.address },
+      awbRecipient: { name: c.company || c.name, phoneNumber: c.phone, personType: c.cui ? 1 : 0, companyName: c.company || undefined, cui: c.cui || undefined, email: c.email || '', countyString: to.county, cityString: to.city, address: to.address },
       parcels: [{ weight: p.weight, width: 25, length: 30, height: 15 }]
     };
     const d = await this.data(await this.req(cfg, sec, '/api/awb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
@@ -190,10 +191,10 @@ const cargus = {
   headers(sec, t) { return { 'Ocp-Apim-Subscription-Key': sec.key || '', Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }; },
   async test(cfg, sec) { await this.token(cfg, sec); return 'Autentificare reușită la Cargus.'; },
   async createAwb(cfg, sec, order) {
-    const t = await this.token(cfg, sec), p = parcel(order, cfg), c = order.customer;
+    const t = await this.token(cfg, sec), p = parcel(order, cfg), c = order.customer, to = addr.courierPlace(c);
     const body = {
       Sender: { LocationId: Number(cfg.pickupPoint) || cfg.pickupPoint },
-      Recipient: { Name: c.company || c.name, CountyName: c.county, LocalityName: c.city, AddressText: c.address, ContactPerson: c.name, PhoneNumber: c.phone, Email: c.email || '' },
+      Recipient: { Name: c.company || c.name, CountyName: to.county, LocalityName: to.city, AddressText: to.address, ContactPerson: c.name, PhoneNumber: c.phone, Email: c.email || '' },
       Parcels: 1, Envelopes: 0, TotalWeight: p.weight, ServiceId: Number(cfg.service) || 34, DeclaredValue: 0,
       CashRepayment: p.cod, BankRepayment: 0, OtherRepayment: '', OpenPackage: false, ShipmentPayer: 1,
       Observations: 'Comanda #' + order.number, PackageContent: p.content, CustomString: String(order.number),

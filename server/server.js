@@ -12,6 +12,7 @@ const courier = require('./courier');
 const ep = require('./euplatesc');
 const mailer = require('./mailer');
 const gemini = require('./gemini');
+const addr = require('./address');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = store.ROOT;
@@ -335,12 +336,14 @@ async function publicInvoice(req, res, url) {
     return send(res, 502, 'Factura nu poate fi deschisă acum. Te rugăm să încerci din nou sau să suni la 0732 937 622.', { 'Content-Type': 'text/plain; charset=utf-8' });
   }
 }
-// invoice for a sale made in the salon
+// invoice for a sale made in the salon. The client's address is not asked for at the counter, so the invoice carries the salon's own
+// locality; for București that has to be the sector (the salon is in Sector 6), otherwise ANAF refuses the e-Factura.
+const SALON_SECTOR = 'Sector 6';
 async function issueSaleInvoice(sale) {
   const list = store.products();
   const inv = await sb.invoice(store.settings().smartbill, store.secrets().smartbillToken, {
     number: 'S' + sale.number, shipping: 0,
-    customer: { name: sale.client || 'Client salon', address: '-', city: 'București', county: 'București', email: '', phone: '' },
+    customer: { name: sale.client || 'Client salon', address: '-', city: SALON_SECTOR, county: 'București', email: '', phone: '' },
     items: sale.items.map((it) => ({ ...it, smartbillCode: (list.find((x) => x.id === it.id) || {}).smartbillCode || '' }))
   });
   sale.invoice = { ...inv, issuedAt: new Date().toISOString(), token: invToken() };
@@ -376,6 +379,12 @@ async function placeOrder(body, origin) {
     company: str(c.company, 160), cui: str(c.cui, 30), notes: str(c.notes, 600)
   };
   if (!customer.name || !customer.phone || !customer.address || !customer.city || !customer.county) throw new Error('Completează numele, telefonul și adresa de livrare.');
+  // București: the locality of the order is the sector (needed on the invoice); it may also have been written in the address
+  if (addr.isBucharest(customer.county)) {
+    const sector = addr.sectorOf(customer);
+    if (!sector) throw new Error('Pentru București avem nevoie de sector: alege sau scrie la localitate „Sector 1” … „Sector 6”.');
+    customer.city = 'Sector ' + sector; customer.county = 'București';
+  }
   if (!/^[+0-9 ()-]{9,20}$/.test(customer.phone)) throw new Error('Numărul de telefon nu pare corect.');
   if (customer.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email)) throw new Error('Adresa de e-mail nu pare corectă.');
   if (!body.acceptTerms) throw new Error('Trebuie să accepți termenii și condițiile.');

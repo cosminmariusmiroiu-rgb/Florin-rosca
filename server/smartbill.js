@@ -2,6 +2,7 @@
 // SmartBill Cloud REST API client (https://api.smartbill.ro).
 // Auth: HTTP Basic with "e-mail cont SmartBill" : "token API" (SmartBill > Contul meu > Integrari > API).
 const BASE = 'https://ws.smartbill.ro/SBORO/api';
+const addr = require('./address');
 
 function today() {
   const d = new Date(Date.now() + 2 * 3600 * 1000); // ora României (aprox.)
@@ -132,7 +133,7 @@ async function invoice(cfg, token, order) {
       vatCode: c.cui || '',
       isTaxPayer: !!c.cui,
       address: c.address,
-      city: c.city,
+      city: addr.invoiceCity(c),                     // București: sectorul (altfel ANAF refuză e-Factura)
       county: c.county,
       country: 'Romania',
       email: c.email || '',

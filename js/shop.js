@@ -106,8 +106,9 @@
       '<label>Telefon *<input name="phone" type="tel" autocomplete="tel" required></label>' +
       '<label>E-mail <small>(pentru factură)</small><input name="email" type="email" autocomplete="email"></label>' +
       '<label>Adresă (stradă, număr, bloc, ap.) *<input name="address" autocomplete="street-address" required></label>' +
-      '<div class="cart__2"><label>Localitate *<input name="city" autocomplete="address-level2" required></label>' +
-      '<label>Județ *<select name="county" required><option value="">Alege</option>' + JUDETE.map(function (j) { return '<option>' + j + '</option>'; }).join('') + '</select></label></div>' +
+      '<div class="cart__2"><label>Județ *<select name="county" autocomplete="address-level1" required><option value="">Alege</option>' + JUDETE.map(function (j) { return '<option>' + j + '</option>'; }).join('') + '</select></label>' +
+      '<label data-city>Localitate *<input name="city" autocomplete="address-level2" required></label>' +
+      '<label data-sector style="display:none">Sector *<select name="sector"><option value="">Alege</option>' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<option>Sector ' + n + '</option>'; }).join('') + '</select></label></div>' +
       '<details><summary>Vreau factură pe firmă</summary><label>Denumire firmă<input name="company"></label><label>CUI<input name="cui"></label></details>' +
       '<label>Observații<textarea name="notes" rows="2"></textarea></label>' +
       '<label class="cart__check"><input type="checkbox" name="acceptTerms"><span>Am citit și accept <a href="termeni.html" target="_blank" rel="noopener">termenii și condițiile</a> și <a href="confidentialitate.html" target="_blank" rel="noopener">politica de confidențialitate</a>.</span></label>' +
@@ -124,9 +125,22 @@
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !drawer.hidden) closeCart(); });
     drawer.querySelector('form').addEventListener('submit', submit);
-    drawer.querySelector('form').addEventListener('change', function (e) { if (e.target.name === 'payment') goLabel(); });
+    drawer.querySelector('form').addEventListener('change', function (e) { if (e.target.name === 'payment') goLabel(); if (e.target.name === 'county') placeFields(); });
     goLabel();
+    placeFields();
     paint();
+  }
+
+  /* ---------- București: the sector instead of the locality (the invoice needs it) ---------- */
+  function inBucharest(f) { return f.county.value === 'București'; }
+  function placeFields() {
+    var f = drawer.querySelector('form'), buc = inBucharest(f);
+    f.querySelector('[data-city]').style.display = buc ? 'none' : '';
+    f.querySelector('[data-sector]').style.display = buc ? '' : 'none';
+    if (buc && !f.sector.value) { // already written by the customer (or filled in by the browser): keep it
+      var m = /sect(?:or(?:ul)?)?\.?\s*([1-6])(?!\d)/i.exec(f.city.value + ' ' + f.address.value);
+      if (m) f.sector.value = 'Sector ' + m[1];
+    }
   }
 
   /* ---------- payment: card (EuPlătesc) and / or ramburs ---------- */
@@ -225,7 +239,11 @@
     err.textContent = '';
     var body = { items: lines().map(function (l) { return { id: l.p.id, qty: l.qty }; }), acceptTerms: f.acceptTerms.checked, payment: f.payment.value, customer: {} };
     ['name', 'phone', 'email', 'address', 'city', 'county', 'company', 'cui', 'notes'].forEach(function (k) { body.customer[k] = f[k].value; });
-    if (!body.customer.name || !body.customer.phone || !body.customer.address || !body.customer.city || !body.customer.county) { err.textContent = 'Completează câmpurile marcate cu *.'; return; }
+    placeFields();
+    var buc = inBucharest(f);
+    if (buc) body.customer.city = f.sector.value;   // București: the sector is the locality
+    if (!body.customer.name || !body.customer.phone || !body.customer.address || !body.customer.county || (!buc && !body.customer.city)) { err.textContent = 'Completează câmpurile marcate cu *.'; return; }
+    if (!body.customer.city) { err.textContent = 'Alege sectorul.'; return; }
     if (!body.acceptTerms) { err.textContent = 'Bifează acceptarea termenilor și condițiilor.'; return; }
     btn.disabled = true;
     fetch('api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
