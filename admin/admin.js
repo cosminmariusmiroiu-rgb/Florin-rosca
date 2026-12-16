@@ -93,6 +93,12 @@
   }
   loaders.atentie = async () => { pushPaint().catch(() => {}); atRender(await api('admin/alerts')); };
 
+  const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const IOS_HOW = '<b>Pe iPhone notificările merg doar din aplicația de pe ecranul principal</b>, nu din Safari sau din linkuri deschise în alte aplicații.<br>1. Deschide <b>florinrosca.ro/admin</b> în <b>Safari</b>.<br>2. Apasă butonul <b>Partajare</b> (pătratul cu săgeată) → <b>„Adaugă pe ecranul principal”</b> → Adaugă.<br>3. Închide Safari și deschide aplicația <b>Florin Admin</b> de pe ecran.<br>4. Intră la Atenție și apasă „Pornește notificările”, apoi <b>Permite</b>.';
+  const DENIED_HOW = IOS
+    ? 'Notificările au fost refuzate o dată, iar telefonul ține minte. Deschide <b>Setări</b> pe iPhone → <b>Notificări</b> → <b>Florin Admin</b> → pornește <b>Permite notificările</b>. Apoi revino aici.'
+    : 'Notificările sunt blocate pentru acest site. Apasă pe lacătul de lângă adresă → Notificări → Permite, apoi reîncarcă pagina.';
   const pushCan = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushSub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
   const keyBytes = (k) => { const s = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - k.length % 4) % 4)); return Uint8Array.from(s, (ch) => ch.charCodeAt(0)); };
@@ -100,14 +106,10 @@
     const st = $('#pushState'), on = $('#pushOn'), off = $('#pushOff'), test = $('#pushTest');
     const what = 'Primești o notificare la fiecare comandă nouă și când apare o problemă în lista de mai sus.';
     on.hidden = off.hidden = test.hidden = true;
-    if (!pushCan) {
-      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      st.textContent = ios && !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone)
-        ? 'Pe iPhone, notificările merg doar din aplicația pusă pe ecranul principal: în Safari apasă Partajare → „Adaugă pe ecranul principal”, deschide aplicația de acolo și revino aici.'
-        : 'Acest browser nu poate primi notificări. Deschide panoul în Chrome sau Safari (pe iPhone, din aplicația de pe ecranul principal).';
-      return;
-    }
-    if (Notification.permission === 'denied') { st.textContent = 'Notificările sunt blocate pentru acest site în setările telefonului sau ale browserului. Permite-le de acolo, apoi revino aici.'; return; }
+    // iPhone/iPad: web notifications work ONLY from the app added to the Home Screen, never from a Safari tab or an in-app browser
+    if (IOS && !STANDALONE) { st.innerHTML = IOS_HOW; return; }
+    if (!pushCan) { st.textContent = 'Acest browser nu poate primi notificări. Deschide panoul în Chrome sau Safari (pe iPhone, din aplicația de pe ecranul principal).'; return; }
+    if (Notification.permission === 'denied') { st.innerHTML = DENIED_HOW; return; }
     const sub = await pushSub();
     if (sub && Notification.permission === 'granted') {
       // the server may have lost it (or the keys changed): hand it over again, quietly
@@ -119,7 +121,9 @@
     const msg = $('#pushMsg'); msg.textContent = '';
     try {
       await busy(e.target, async () => {
-        if ((await Notification.requestPermission()) !== 'granted') throw new Error('Nu ai permis notificările. Fără acordul tău telefonul nu le arată.');
+        const perm = await Notification.requestPermission();
+        if (perm === 'denied') { $('#pushState').innerHTML = DENIED_HOW; throw new Error('Telefonul a refuzat notificările. Urmează pașii de mai sus.'); }
+        if (perm !== 'granted') throw new Error('Ai închis fereastra fără să alegi. Apasă din nou și alege „Permite”.');
         const { key } = await api('admin/push'), reg = await navigator.serviceWorker.ready;
         let sub = await reg.pushManager.getSubscription();
         if (sub && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== key) { await sub.unsubscribe(); sub = null; }
