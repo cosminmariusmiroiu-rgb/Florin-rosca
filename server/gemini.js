@@ -3,7 +3,8 @@
 // Cheia API se ia din Google AI Studio (aistudio.google.com → Get API key) și se pune în panou.
 const BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/models/'; // GEMINI_BASE: doar pentru teste
 
-const cleanKey = (k) => String(k || '').replace(/[^A-Za-z0-9_-]/g, '');
+// keeps every visible character: new AI Studio keys look like "AQ.Ab…" (with a dot), old ones "AIza…"; drops spaces, line breaks, invisible characters and quotes around it
+const cleanKey = (k) => String(k || '').replace(/[^\x21-\x7E]/g, '').replace(/^["'`]+|["'`]+$/g, '');
 
 class GeminiError extends Error { constructor(msg, code) { super(msg); this.code = code || 'api'; } }
 // what Google's answer means for the salon (shown in the panel); the client only gets a neutral message.

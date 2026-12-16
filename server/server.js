@@ -1344,7 +1344,7 @@ async function api(req, res, url) {
   };
   // AI hair simulator (admin)
   // which key is saved, shortened (start…end and length), so Florin can check it is the whole key from AI Studio
-  const simKeyInfo = () => { const k = store.secrets().geminiKey || ''; return { keySet: !!k, keyHint: k ? k.slice(0, 4) + '…' + k.slice(-4) : '', keyLen: k.length, keyLooksOk: /^AIza[A-Za-z0-9_-]{35}$/.test(k) }; };
+  const simKeyInfo = () => { const k = store.secrets().geminiKey || ''; return { keySet: !!k, keyHint: k ? k.slice(0, 4) + '…' + k.slice(-4) : '', keyLen: k.length, keyLooksOk: /^AIza[\w-]{35}$/.test(k) || /^AQ\.[\w.-]{30,}$/.test(k) }; };
   if (p === '/api/admin/simulator' && m === 'GET') {
     const sim = simSettings(), log = store.read('simulator-log', []);
     const today = new Date().toISOString().slice(0, 10);
