@@ -12,7 +12,17 @@ function explain(msg, status) {
   const t = String(msg || '');
   if (/free[ _-]?tier|limit: 0\b|billing/i.test(t) && /quota|exceed/i.test(t)) return new GeminiError('Google nu generează imagini pe planul gratuit (Free tier). Activează plata la Google: aistudio.google.com → API keys → „Set up billing” la cheia pusă aici. Până atunci simulatorul nu poate face poze.', 'billing');
   if (status === 429 || /quota|rate limit|resource.?exhausted/i.test(t)) return new GeminiError('Gemini: prea multe cereri într-un timp scurt (limita contului Google). Încearcă peste un minut.', 'quota');
-  if (status === 401 || status === 403 || /api key not valid|api_key_invalid|permission/i.test(t)) return new GeminiError('Gemini: cheia nu este validă sau nu are acces la acest model. Pune din nou cheia în panou (Simulator AI).', 'key');
+  if (status === 401 || status === 403 || /api key not valid|api_key_invalid|permission/i.test(t)) {
+    // which kind of refusal (a short code only; the panel also shows Google's own words)
+    const why = /api key not valid|api_key_invalid/i.test(t) ? ['key_invalid', 'cheia nu este validă (greșită sau ștearsă)']
+      : /expired/i.test(t) ? ['key_expired', 'cheia a expirat']
+      : /refer+er/i.test(t) ? ['key_referrer', 'cheia este restricționată la site-uri (HTTP referrers); serverul nu trimite site, deci e refuzat. În Google Cloud → Credentials → cheia → Application restrictions pune „None”']
+      : /ip address|client ip/i.test(t) ? ['key_ip', 'cheia este restricționată la anumite adrese IP']
+      : /has not been used|is disabled|service_disabled/i.test(t) ? ['api_disabled', 'API-ul Gemini (Generative Language API) nu este activat în proiectul cheii']
+      : /blocked|api_key_service_blocked/i.test(t) ? ['key_blocked', 'cheia este restricționată la alte API-uri; la API restrictions adaugă „Generative Language API” sau pune „Don’t restrict key”']
+      : ['key_denied', 'Google refuză cheia'];
+    return new GeminiError('Gemini: ' + why[1] + '. Mesajul Google: ' + t.slice(0, 300), why[0]);
+  }
   if (status === 404) return new GeminiError('Gemini: modelul scris în panou nu mai există la Google. Schimbă „Model Gemini” în panou (Simulator AI).', 'model');
   return new GeminiError('Gemini: ' + (t || 'eroare ' + status), 'api');
 }
