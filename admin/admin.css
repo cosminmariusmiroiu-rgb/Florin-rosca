@@ -56,9 +56,14 @@ label small { font-weight: 400; }
 .side__brand { display: grid; place-items: center; text-decoration: none; }
 .side__brand img { width: 44px; height: 44px; border-radius: 50%; }
 .side__brand span { display: none; }
-.side__nav { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.side__nav button { position: relative; width: 48px; height: 48px; border-radius: 16px; border: 0; background: transparent; color: #a9a397; font-size: 20px; cursor: pointer; display: grid; place-items: center; transition: background .2s; }
-.side__nav button span { position: absolute; left: 60px; top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 6px 10px; border-radius: 10px; background: var(--dark); color: #fff; font: 600 13px Manrope, sans-serif; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5; }
+/* the rail scrolls with its own gold bar when the icons don't fit the screen height */
+.side { height: 100dvh; }
+.side__nav { display: flex; flex-direction: column; gap: 6px; align-items: center; flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; padding: 4px 0 10px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c99a35 rgba(255,255,255,.1); }
+.side__nav::-webkit-scrollbar { width: 6px; height: 6px; }
+.side__nav::-webkit-scrollbar-track { background: rgba(255,255,255,.1); border-radius: 99px; }
+.side__nav::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #f1d488, #c99a35); border-radius: 99px; }
+.side__nav button { position: relative; flex: none; width: 48px; height: 48px; border-radius: 16px; border: 0; background: transparent; color: #a9a397; font-size: 20px; cursor: pointer; display: grid; place-items: center; transition: background .2s; }
+.side__nav button span { position: fixed; left: 96px; top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 6px 10px; border-radius: 10px; background: var(--dark); color: #fff; font: 600 13px Manrope, sans-serif; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 30; }
 .side__nav button:hover span { opacity: 1; }
 .side__nav button:hover { background: rgba(255,255,255,.08); }
 .side__nav button.is-on { background: linear-gradient(135deg, #f1d488, #c99a35); color: #1a1204; box-shadow: 0 8px 18px -8px rgba(201,154,53,.9); }
@@ -177,7 +182,7 @@ label small { font-weight: 400; }
   .side { position: fixed; z-index: 15; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); top: auto; height: auto; flex-direction: row; padding: 8px 10px; }
   .side::before { inset: 0; border-radius: 26px; }
   .side__brand, .side__foot { display: none; }
-  .side__nav { flex-direction: row; justify-content: space-between; width: 100%; overflow-x: auto; gap: 4px; }
+  .side__nav { flex-direction: row; justify-content: space-between; width: 100%; overflow-x: auto; overflow-y: hidden; gap: 4px; padding: 0 0 6px; }
   .side__nav button { width: 46px; height: 46px; flex: none; font-size: 19px; }
   .side__nav button span { display: none; }
   .main { padding: 16px 14px 110px; }

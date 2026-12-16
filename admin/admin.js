@@ -65,11 +65,18 @@
   const loaders = {};
   function go(tab) {
     $$('#nav button').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === tab));
+    const on = $('#nav button.is-on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     $$('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== tab));
     history.replaceState(null, '', '#' + tab);
     if (loaders[tab]) loaders[tab]().catch((e) => toast(e.message));
   }
   $$('#nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
+  // the left rail scrolls, so the name shown on hover is placed next to its icon wherever the icon is now
+  $$('#nav button').forEach((b) => b.addEventListener('mouseenter', () => {
+    const s = b.querySelector('span'); if (!s) return;
+    const r = b.getBoundingClientRect();
+    s.style.top = (r.top + r.height / 2) + 'px'; s.style.left = (r.right + 14) + 'px';
+  }));
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
     const t = location.hash.slice(1);
