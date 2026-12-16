@@ -114,7 +114,7 @@
     e.preventDefault();
     if (!valid(cur)) return;
     var body = { photos: photos };
-    ['name', 'phone', 'email', 'service', 'lastColor', 'boxDye', 'homeBleach', 'keratin', 'keratinSince', 'perm', 'permSince', 'allergy', 'allergyDetails', 'notes'].forEach(function (k) {
+    ['name', 'phone', 'email', 'preferred', 'service', 'lastColor', 'boxDye', 'homeBleach', 'keratin', 'keratinSince', 'perm', 'permSince', 'allergy', 'allergyDetails', 'notes'].forEach(function (k) {
       var el = form.elements[k]; if (!el) return;
       body[k] = el.length && el[0] && el[0].type === 'radio' ? ((form.querySelector('input[name="' + k + '"]:checked') || {}).value || '') : el.value;
     });

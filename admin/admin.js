@@ -160,11 +160,12 @@
     // every section, by name, with what needs attention
     $('#homeTiles').innerHTML = [
       ['atentie', '⚠️', 'Atenție', s.attention, s.attention ? (s.attention === 1 ? 'o problemă de văzut' : s.attention + ' probleme de văzut') : 'nicio problemă'],
+      ['programari', '📅', 'Programări', s.newConsults, s.newConsults ? s.newConsults + ' de confirmat' : 'confirmări pe WhatsApp'],
       ['colete', '🚚', 'Colete de pregătit', s.parcels, s.parcels ? s.parcels + ' de pregătit' : 'niciunul acum'],
       ['comenzi', '🧾', 'Comenzi online', s.newOrders, s.newOrders ? s.newOrders + ' noi' : 'toate comenzile'],
       ['vanzare', '💳', 'Vânzare în salon', 0, 'treci o vânzare'],
       ['stoc', '📦', 'Stoc', s.lowStock.length, s.lowStock.length ? s.lowStock.length + ' cu stoc mic' : 'intrări și ieșiri'],
-      ['fise', '📋', 'Fișe cliente', s.newConsults, s.newConsults ? s.newConsults + ' noi' : 'consultații'],
+      ['fise', '📋', 'Fișe cliente', 0, 'consultații și poze'],
       ['asistent', '💬', 'Asistent virtual', chat.calls, chat.calls ? chat.calls + ' de sunat' : chat.today + ' conversații azi'],
       ['produse', '🛍️', 'Produse', 0, 'prețuri și poze'],
       ['texte', '✏️', 'Texte site', 0, 'modifici textele'],
@@ -180,6 +181,7 @@
     renderSplit(s);
     const al = [];
     $('#navFise').hidden = !s.newConsults; $('#navFise').textContent = s.newConsults;
+    $('#navProg').hidden = !s.newConsults; $('#navProg').textContent = s.newConsults;
     if (s.parcels) al.push(`🚚 Ai <b>${s.parcels}</b> colete de pregătit. <a href="#colete" data-go="colete">Vezi coletele →</a>`);
     if (s.newConsults) al.push(`📋 Ai <b>${s.newConsults}</b> fișe de consultație noi. <a href="#fise" data-go="fise">Vezi fișele →</a>`);
     if (s.newOrders) al.push(`🧾 Ai <b>${s.newOrders}</b> comenzi noi. <a href="#comenzi" data-go="comenzi">Vezi comenzile →</a>`);
@@ -717,6 +719,75 @@
   }
   showInstall();
 
+  /* ---------- bookings: confirmation on WhatsApp ---------- */
+  const SALON_ADDR = 'Prelungirea Ghencea 350–356, Cartier Dimri, Bloc C3, Ap. 7, București';
+  const TPL0 = {
+    confirm: 'Bună, {nume}! 😊 Programarea ta la Florin Roșca Luxury Hair este confirmată pentru {zi}, la ora {ora} ({serviciu}).\n📍 ' + SALON_ADDR + '\nDacă intervine ceva, te rog să ne anunți din timp. Te așteptăm cu drag! ✨',
+    remind: 'Bună, {nume}! Îți reamintim că mâine, {zi}, la ora {ora}, te așteptăm la Florin Roșca Luxury Hair. 📍 ' + SALON_ADDR + ' Pe curând! ✨'
+  };
+  const tpl = (k) => { try { return localStorage.getItem('fr-tpl-' + k) || TPL0[k]; } catch (e) { return TPL0[k]; } };
+  const tplSet = (k, v) => { try { if (v && v !== TPL0[k]) localStorage.setItem('fr-tpl-' + k, v); else localStorage.removeItem('fr-tpl-' + k); } catch (e) {} };
+  $('#tplConfirm').value = tpl('confirm'); $('#tplRemind').value = tpl('remind');
+  $('#tplConfirm').addEventListener('change', (e) => tplSet('confirm', e.target.value.trim()));
+  $('#tplRemind').addEventListener('change', (e) => tplSet('remind', e.target.value.trim()));
+  $('#tplReset').addEventListener('click', () => { tplSet('confirm', ''); tplSet('remind', ''); $('#tplConfirm').value = TPL0.confirm; $('#tplRemind').value = TPL0.remind; toast('Am pus textul inițial.'); });
+  // 07xx xxx xxx / +40 / 0040 -> 407xxxxxxxx (the number format WhatsApp links want)
+  const waNum = (ph) => { let d = String(ph || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.startsWith('0')) d = '40' + d.slice(1); return d.length >= 10 ? d : ''; };
+  // "2026-12-20 14:30" (set from this page); older free-text values stay as they are
+  const apParse = (a) => { const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(a || ''); return m ? { d: m[1], t: m[2] } : null; };
+  const apDay = (d) => { const x = new Date(d + 'T12:00:00'); return x.toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  const fill = (text, c, ap) => text.replace(/\{nume\}/g, (c.name || '').split(' ')[0] || c.name || '').replace(/\{zi\}/g, ap ? apDay(ap.d) : '').replace(/\{ora\}/g, ap ? ap.t : '').replace(/\{serviciu\}/g, (c.service || 'programare').toLowerCase());
+  const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
+  let progs = [];
+  loaders.programari = async () => { progs = await api('admin/consults'); renderProg(); };
+  $('#progFilter').addEventListener('change', () => renderProg());
+  function progPill() { const n = progs.filter((c) => c.status === 'noua').length; $('#navProg').hidden = !n; $('#navProg').textContent = n; }
+  function renderProg() {
+    progPill();
+    const f = $('#progFilter').value, t0 = today();
+    let list = progs.filter((c) => c.status !== 'finalizata' || f === 'all');
+    if (f === 'todo') list = list.filter((c) => !c.confirmedAt);
+    if (f === 'next') list = list.filter((c) => c.confirmedAt && (!apParse(c.appointment) || apParse(c.appointment).d >= t0))
+      .sort((a, b) => String(a.appointment).localeCompare(String(b.appointment)));
+    if (!list.length) { $('#progList').innerHTML = '<div class="empty">' + (f === 'todo' ? '✅ Nicio programare de confirmat acum.' : 'Nu există programări aici.') + '</div>'; return; }
+    $('#progList').innerHTML = list.map((c) => {
+      const ap = apParse(c.appointment), wa = waNum(c.phone);
+      return `<article class="ord prog${c.confirmedAt ? ' prog--ok' : ''}">
+        <div class="ord__head"><h3>${esc(c.name)}</h3><span class="status status--${c.confirmedAt ? 'livrata' : 'noua'}">${c.confirmedAt ? 'Confirmată' : 'De confirmat'}</span></div>
+        <div class="ord__meta">${esc(c.service || '—')}${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''} · trimisă ${when(c.createdAt)}${c.source === 'salon' ? ' · adăugată în salon' : ''}</div>
+        ${c.preferred ? `<p class="prog__pref">🕑 Clienta ar vrea: <b>${esc(c.preferred)}</b></p>` : ''}
+        ${c.appointment && !ap ? `<p class="prog__pref">Notat: <b>${esc(c.appointment)}</b></p>` : ''}
+        <div class="prog__when">
+          <label>Ziua<input type="date" data-pd="${c.id}" value="${ap ? ap.d : ''}" min="${t0}"></label>
+          <label>Ora<input type="time" data-pt="${c.id}" value="${ap ? ap.t : ''}" step="900"></label>
+        </div>
+        ${c.confirmedAt ? `<p class="prog__done">✅ Confirmare trimisă pe WhatsApp ${when(c.confirmedAt)}${c.remindedAt ? ' · reamintire ' + when(c.remindedAt) : ''}</p>` : ''}
+        <div class="row">
+          ${wa ? `<button class="btn btn--gold" type="button" data-pwa="${c.id}">💬 ${c.confirmedAt ? 'Trimite din nou confirmarea' : 'Confirmă pe WhatsApp'}</button>` : '<span class="muted">Fără număr de telefon valid</span>'}
+          ${wa && c.confirmedAt ? `<button class="btn" type="button" data-prem="${c.id}">🔔 Reamintire</button>` : ''}
+          ${c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">📞 Sună</a>` : ''}
+          <button class="btn" type="button" data-pfisa="${c.id}">📋 Fișa</button>
+        </div>
+      </article>`;
+    }).join('');
+    const read = (id) => { const d = $(`[data-pd="${id}"]`).value, t = $(`[data-pt="${id}"]`).value; return d && t ? { d, t } : null; };
+    const save = (id, body) => api('admin/consults/' + id, { method: 'PUT', body }).then((c) => { progs = progs.map((x) => (x.id === id ? c : x)); return c; });
+    $$('[data-pd],[data-pt]').forEach((el) => el.addEventListener('change', () => {
+      const id = el.dataset.pd || el.dataset.pt, ap = read(id);
+      if (ap) save(id, { appointment: ap.d + ' ' + ap.t }).then(() => toast('Ziua și ora au fost salvate.')).catch((e) => toast(e.message));
+    }));
+    const send = (id, kind) => {
+      const c = progs.find((x) => x.id === id), ap = read(id);
+      if (!ap) { toast('Alege întâi ziua și ora.'); return; }
+      // WhatsApp opens right away (still inside the tap, so the phone does not block it); the save follows
+      window.open('https://wa.me/' + waNum(c.phone) + '?text=' + encodeURIComponent(fill(tpl(kind), c, ap)), '_blank');
+      save(id, kind === 'confirm' ? { appointment: ap.d + ' ' + ap.t, confirmed: true } : { reminded: true }).then(() => renderProg()).catch((e) => toast(e.message));
+    };
+    $$('[data-pwa]').forEach((b) => b.addEventListener('click', () => send(b.dataset.pwa, 'confirm')));
+    $$('[data-prem]').forEach((b) => b.addEventListener('click', () => send(b.dataset.prem, 'remind')));
+    $$('[data-pfisa]').forEach((b) => b.addEventListener('click', () => { go('fise'); setTimeout(() => { const c = progs.find((x) => x.id === b.dataset.pfisa); if (c) { $('#fiseSearch').value = c.phone || c.name; renderFise(); } }, 400); }));
+  }
+
   /* ---------- client files (consultations) ---------- */
   const FS = { noua: 'Nouă', contactata: 'Contactată', programata: 'Programată', finalizata: 'Finalizată' };
   let fise = [];
@@ -732,7 +803,7 @@
     const row = (l, v) => `<tr><td>${l}</td><td><b>${esc(v || '—')}</b></td></tr>`;
     $('#fiseList').innerHTML = list.map((c) => `<article class="ord">
       <div class="ord__head"><h3>Fișa #${c.number} · ${esc(c.name)}</h3><span class="status status--${c.status === 'noua' ? 'noua' : c.status === 'finalizata' ? 'livrata' : ''}">${FS[c.status] || c.status}</span></div>
-      <div class="ord__meta">${when(c.createdAt)}${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}${c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : ''} · serviciu: <b>${esc(c.service || '—')}</b>${c.source === 'salon' ? ' · adăugată în salon' : ''}${c.editedAt ? ' · modificată ' + when(c.editedAt) : ''}</div>
+      <div class="ord__meta">${when(c.createdAt)}${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}${c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : ''} · serviciu: <b>${esc(c.service || '—')}</b>${c.preferred ? ' · ar vrea: <b>' + esc(c.preferred) + '</b>' : ''}${c.source === 'salon' ? ' · adăugată în salon' : ''}${c.editedAt ? ' · modificată ' + when(c.editedAt) : ''}</div>
       <div class="fise__grid">
         <table>${row('Ultima vopsire / decolorare', c.lastColor)}${row('Vopsea din comerț', c.boxDye)}${row('Decolorat acasă', c.homeBleach)}${row('Keratină', c.keratin + (c.keratinSince ? ' · ' + c.keratinSince : ''))}${row('Permanent', c.perm + (c.permSince ? ' · ' + c.permSince : ''))}${row('Alergii', c.allergy + (c.allergyDetails ? ' · ' + c.allergyDetails : ''))}${c.notes ? row('Observații', c.notes) : ''}</table>
         <div class="fise__ph">${[['photoFront', 'Față'], ['photoBack', 'Spate'], ['photoDeposit', 'Dovadă avans']].map(([k, l]) => c.photos && c.photos[k] ? `<a href="${ph(c.photos[k])}" target="_blank" rel="noopener"><img src="${ph(c.photos[k])}" alt="${l}" loading="lazy"><span>${l}</span></a>` : '').join('')}</div>

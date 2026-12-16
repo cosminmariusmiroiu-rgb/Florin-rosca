@@ -37,6 +37,7 @@
       <nav class="side__nav" id="nav">
         <button data-tab="acasa" class="is-on">🏠 <span>Acasă</span></button>
         <button data-tab="atentie">⚠️ <span>Atenție</span><b class="pill" id="navAtentie" hidden></b></button>
+        <button data-tab="programari">📅 <span>Programări</span><b class="pill" id="navProg" hidden></b></button>
         <button data-tab="vanzare">💳 <span>Vânzare salon</span></button>
         <button data-tab="colete">🚚 <span>Colete</span><b class="pill" id="navColete" hidden></b></button>
         <button data-tab="stoc">📦 <span>Stoc</span></button>
@@ -152,6 +153,20 @@
       </section>
 
       <!-- FIȘE CLIENTE -->
+      <section data-view="programari" hidden>
+        <div class="bar"><h2>Programări</h2>
+          <div><select id="progFilter"><option value="todo">De confirmat</option><option value="next">Confirmate (de azi înainte)</option><option value="all">Toate</option></select></div>
+        </div>
+        <p class="muted">Aici vin programările trimise de cliente de pe site. Alegi ziua și ora, apeși <b>Confirmă pe WhatsApp</b> și se deschide WhatsApp cu mesajul gata scris – doar apeși Trimite. Cu o zi înainte poți trimite și o reamintire.</p>
+        <details class="panel prog__tpl"><summary>✏️ Textul mesajelor</summary>
+          <label>Mesaj de confirmare<textarea id="tplConfirm" rows="4"></textarea></label>
+          <label>Mesaj de reamintire<textarea id="tplRemind" rows="3"></textarea></label>
+          <p class="muted">Poți folosi: <b>{nume}</b>, <b>{zi}</b>, <b>{ora}</b>, <b>{serviciu}</b>. Textul se păstrează pe acest telefon.</p>
+          <div class="row"><button class="btn btn--sm" type="button" id="tplReset">Pune textul inițial</button></div>
+        </details>
+        <div id="progList" class="list"></div>
+      </section>
+
       <section data-view="fise" hidden>
         <div class="bar"><h2>Fișe cliente</h2>
           <div><button class="btn btn--gold" id="fisaNew" type="button">+ Fișă nouă</button>

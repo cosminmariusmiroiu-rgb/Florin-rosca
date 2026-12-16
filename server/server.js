@@ -430,6 +430,11 @@ function alerts() {
     }
   }
 
+  for (const c of store.read('consultations', [])) {
+    if (c.status !== 'noua' || c.source === 'salon' || !(age(c.createdAt) > 2 * 3600e3) || !(age(c.createdAt) < 30 * 864e5)) continue;
+    add({ key: 'consult-' + c.number, level: 'warn', icon: '📅', title: 'Programarea de la ' + c.name + ' nu a primit răspuns', text: 'A trimis-o ' + (days(c.createdAt) === 1 && age(c.createdAt) < 864e5 ? 'azi' : 'acum ' + days(c.createdAt) + (days(c.createdAt) === 1 ? ' zi' : ' zile')) + '. Confirm-o pe WhatsApp din Programări.', tab: 'programari', dismiss: true });
+  }
+
   for (const x of store.read('sales', [])) {
     if (x.cancelled || !(age(x.createdAt) < 60 * 864e5)) continue;
     if (!x.invoice && x.invoiceError) {
@@ -594,14 +599,14 @@ function evaluate(c) {
 }
 
 // the answers of a client file; with `base`, only the fields that were sent change (editing from the panel)
-const CONSULT_KEYS = ['name', 'phone', 'email', 'service', 'lastColor', 'boxDye', 'homeBleach', 'keratin', 'keratinSince', 'perm', 'permSince', 'allergy', 'allergyDetails', 'notes'];
+const CONSULT_KEYS = ['name', 'phone', 'email', 'preferred', 'service', 'lastColor', 'boxDye', 'homeBleach', 'keratin', 'keratinSince', 'perm', 'permSince', 'allergy', 'allergyDetails', 'notes'];
 const CONSULT_STATUS = ['noua', 'contactata', 'programata', 'finalizata'];
 function consultFields(body, base) {
   const b = base || {};
   const s = (k, max) => (body[k] !== undefined ? str(body[k], max) : b[k] || '');
   const yn = (k) => (body[k] !== undefined ? YN(body[k]) : b[k] || '');
   return {
-    name: s('name', 120), phone: s('phone', 30), email: s('email', 120), service: s('service', 40),
+    name: s('name', 120), phone: s('phone', 30), email: s('email', 120), preferred: s('preferred', 80), service: s('service', 40),
     lastColor: s('lastColor', 40), boxDye: yn('boxDye'), homeBleach: yn('homeBleach'),
     keratin: yn('keratin'), keratinSince: s('keratinSince', 80), perm: yn('perm'), permSince: s('permSince', 80),
     allergy: yn('allergy'), allergyDetails: s('allergyDetails', 200), notes: s('notes', 1000)
@@ -646,6 +651,13 @@ async function saveConsult(body, origin) {
   list.push(rec);
   store.write('consultations', list);
   mail((s) => (s.mail.salonNotify ? mailer.templates.consultSalon(rec, salonTo(s), origin) : null));
+  try {   // the notification on the phone; whatever happens to it, the booking is saved
+    push.notify({
+      title: '📅 Programare nouă · ' + rec.name,
+      body: [rec.service, rec.preferred ? 'ar vrea: ' + rec.preferred : '', rec.phone].filter(Boolean).join(' · '),
+      url: './#programari', tag: 'consult-' + rec.number
+    }, pushSubject()).catch(() => {});
+  } catch (e) { console.error('notificare:', e.message); }
   return { number: rec.number, evaluation: rec.evaluation };
 }
 
@@ -1185,6 +1197,10 @@ async function api(req, res, url) {
     if (CONSULT_STATUS.includes(b.status)) c.status = b.status;
     if (b.adminNote !== undefined) c.adminNote = str(b.adminNote, 3000);
     if (b.appointment !== undefined) c.appointment = str(b.appointment, 60);
+    // confirmation / reminder sent to the client on WhatsApp from the panel
+    if (b.confirmed === true) { c.confirmedAt = new Date().toISOString(); if (c.status === 'noua' || c.status === 'contactata') c.status = 'programata'; }
+    if (b.confirmed === false) delete c.confirmedAt;
+    if (b.reminded === true) c.remindedAt = new Date().toISOString();
     store.write('consultations', list); return ok(res, c);
   }
   if (cm && m === 'DELETE') {
