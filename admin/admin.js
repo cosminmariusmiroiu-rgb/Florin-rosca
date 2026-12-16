@@ -618,7 +618,29 @@
     $('#simColors').innerHTML = cols.map((c, i) => `<div class="simcolor"><b>Varianta ${i + 1}</b>
       <label>Nume (îl vede clienta)<input data-cn="${i}" value="${esc(c.name)}" placeholder="ex. Balayage bej perlat"></label>
       <label>Descriere pentru AI (nuanța exactă)<textarea data-cd="${i}" rows="2" placeholder="ex. Soft pearl beige balayage with darker natural root">${esc(c.description)}</textarea></label></div>`).join('');
+    simRuns();
   };
+  // simulations kept for 30 days: the client's photo and each variant, side by side
+  async function simRuns() {
+    const box = $('#simRuns');
+    try {
+      const d = await api('admin/simulator/runs'), src = (r, f) => '/api/admin/simulator/runs/' + encodeURIComponent(r.id) + '/' + encodeURIComponent(f);
+      $('#simRunsInfo').textContent = d.runs.length ? d.runs.length + (d.runs.length === 1 ? ' simulare' : ' simulări') + ' · se păstrează ' + d.days + ' de zile' : '';
+      box.innerHTML = d.runs.length ? d.runs.map((r) => `<div class="simrun">
+        <div class="simrun__head"><b>${esc(new Date(r.at).toLocaleString('ro-RO', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }))}</b><button class="btn btn--sm" type="button" data-simdel="${esc(r.id)}">🗑 Șterge</button></div>
+        <div class="simrun__ph">
+          ${r.photo ? `<a href="${src(r, r.photo)}" target="_blank" rel="noopener"><img src="${src(r, r.photo)}" alt="" loading="lazy"><span>Poza clientei</span></a>` : ''}
+          ${r.variants.map((v) => v.file ? `<a href="${src(r, v.file)}" target="_blank" rel="noopener"><img src="${src(r, v.file)}" alt="" loading="lazy"><span>${esc(v.name)}</span></a>`
+            : `<div class="simrun__err"><div>Nu a ieșit${v.error ? ': ' + esc(v.error) : ''}</div><span>${esc(v.name)}</span></div>`).join('')}
+        </div></div>`).join('') : '<p class="muted">Încă nu s-a făcut nicio simulare. După prima, o vezi aici.</p>';
+    } catch (e) { box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
+  }
+  $('#simRuns').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-simdel]'); if (!b) return;
+    if (!confirm('Ștergi această simulare (poza clientei și variantele)? Nu se mai poate recupera.')) return;
+    try { await api('admin/simulator/runs/' + encodeURIComponent(b.dataset.simdel), { method: 'DELETE' }); simRuns(); toast('Simularea a fost ștearsă.'); }
+    catch (x) { toast(x.message); }
+  });
   // what was just pasted: shown as it is typed, so a wrong or shortened key is seen before saving
   $('#simForm').geminiKey.addEventListener('input', (e) => {
     const k = e.target.value.replace(/[^\x21-\x7E]/g, '').replace(/^["'`]+|["'`]+$/g, ''), h = $('#simKeyHint');

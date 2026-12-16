@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612161532">
+  <link rel="stylesheet" href="css/style.css?v=202612161930">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -28,6 +28,21 @@
       <p class="sim__acc">ℹ️ Pozele rezultate sunt o <b>simulare</b>, cu o potrivire de aproximativ <b>50–70%</b> față de rezultatul real.</p>
     </section>
 
+    <section class="simdemo" aria-label="Exemplu: înainte și după simulare">
+      <div class="simdemo__box" id="demoBox">
+        <img class="simdemo__img" src="assets/img/sim-demo-before.webp" alt="Înainte: păr portocaliu, decolorat neuniform" width="1088" height="960">
+        <div class="simdemo__after">
+          <img class="simdemo__img is-on" src="assets/img/sim-demo-1.webp" alt="Simulare: Balayage bej perlat" width="1088" height="960" data-name="Balayage bej perlat">
+          <img class="simdemo__img" src="assets/img/sim-demo-2.webp" alt="Simulare: Blond alb perlat" width="1088" height="960" data-name="Blond alb perlat" loading="lazy">
+          <img class="simdemo__img" src="assets/img/sim-demo-3.webp" alt="Simulare: Balayage caramel-miere" width="1088" height="960" data-name="Balayage caramel-miere" loading="lazy">
+        </div>
+        <div class="simdemo__line" aria-hidden="true"><span></span></div>
+        <span class="simdemo__tag simdemo__tag--l">Înainte</span>
+        <span class="simdemo__tag simdemo__tag--r" id="demoName">Balayage bej perlat</span>
+      </div>
+      <p class="simdemo__cap">Exemplu făcut cu acest simulator: o singură poză, 3 variante de culoare. Trage de linie ca să compari.</p>
+    </section>
+
     <form class="sim__card" id="simForm" novalidate>
 
       <label class="sim__photo" id="photoBox">
@@ -40,7 +55,7 @@
         <li>💇‍♀️ Părul desfăcut, fără căciulă sau elastic</li>
       </ul>
 
-      <label class="cs__check"><input type="checkbox" id="simConsent"><span>Sunt de acord ca poza mea să fie trimisă către serviciul AI (Google Gemini) doar pentru această simulare. Salonul nu păstrează poza.</span></label>
+      <label class="cs__check"><input type="checkbox" id="simConsent"><span>Sunt de acord ca poza mea să fie trimisă către serviciul AI (Google Gemini) pentru această simulare și ca salonul să păstreze poza și variantele rezultate cel mult 30 de zile, doar ca Florin să verifice rezultatul. Pozele nu se publică nicăieri.</span></label>
 
       <p class="cs__err" id="simErr" role="alert"></p>
       <button class="btn btn--gold sim__go" type="submit" id="simGo"><span>✨ Arată-mi variantele</span></button>
@@ -110,12 +125,65 @@
             }).join('');
           $('#simWait').hidden = true; $('#simRes').hidden = false;
           $('#simRes').scrollIntoView({ behavior: 'smooth' });
+          if (d.run) keepSmall(d.run, d.results);
         })
         .catch(function (x) {
           $('#simWait').hidden = true; $('#simForm').hidden = false;
           err.textContent = x.message;
         });
     });
+    // the salon keeps the simulation (as the consent says): smaller JPEG copies of the variants are sent back, the AI's PNGs are large
+    function keepSmall(run, results) {
+      var jobs = results.map(function (r, i) {
+        if (!r.image) return null;
+        return new Promise(function (res) {
+          var img = new Image();
+          img.onload = function () {
+            var s = Math.min(1, 1100 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+            c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            res({ i: i, image: c.toDataURL('image/jpeg', 0.85) });
+          };
+          img.onerror = function () { res(null); };
+          img.src = r.image;
+        });
+      }).filter(Boolean);
+      Promise.all(jobs).then(function (list) {
+        list = list.filter(Boolean);
+        if (list.length) fetch('api/simulator/keep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: run, images: list }) }).catch(function () {});
+      });
+    }
+
+    // example at the top: the line slides by itself between "before" and the 3 variants; it can also be dragged
+    (function () {
+      var box = $('#demoBox'); if (!box) return;
+      var imgs = box.querySelectorAll('.simdemo__after img'), name = $('#demoName');
+      var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var cur = 0, held = 0, seen = true, t0 = performance.now(), lastSide = 0;
+      var set = function (x) { box.style.setProperty('--x', Math.max(0, Math.min(100, x)) + '%'); };
+      var show = function (k) { cur = k; imgs.forEach(function (im, j) { im.classList.toggle('is-on', j === k); }); name.textContent = imgs[k].dataset.name; };
+      set(50);
+      function tick(now) {
+        if (seen && !still && now > held) {
+          var ph = ((now - t0) % 6000) / 6000;              // one sweep: right → left → right in 6 s
+          var x = 50 + 34 * Math.cos(ph * Math.PI * 2);    // 84% … 16% … 84%
+          set(x);
+          var side = ph < 0.5 ? 0 : 1;
+          if (side === 0 && lastSide === 1) show((cur + 1) % imgs.length);   // next variant while "before" fills the box
+          lastSide = side;
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+      if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { seen = e[0].isIntersecting; }).observe(box);
+      var drag = false;
+      var at = function (e) { var r = box.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); };
+      box.addEventListener('pointerdown', function (e) { drag = true; held = Infinity; at(e); box.setPointerCapture(e.pointerId); });
+      box.addEventListener('pointermove', function (e) { if (drag) at(e); });
+      var stop = function () { if (!drag) return; drag = false; held = performance.now() + 4000; t0 = held; lastSide = 0; };
+      box.addEventListener('pointerup', stop); box.addEventListener('pointercancel', stop);
+    })();
+
     $('#simAgain').addEventListener('click', function () {
       photo = null; $('#simPhoto').value = ''; $('#photoBox').classList.remove('has');
       $('#simRes').hidden = true; $('#simForm').hidden = false; window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -674,6 +674,39 @@ const SIM_DEFAULT = {
   ]
 };
 const simHits = new Map(), simDay = { list: [] };
+// every simulation is kept for the salon (the client's photo + the variants the AI gave), so Florin can check the results; deleted after 30 days
+const SIM_DIR = path.join(store.DATA_DIR, 'private', 'simulari');
+const SIM_KEEP_DAYS = 30, SIM_KEEP_MAX = 300;
+const simPending = new Map();   // run id -> time: the page may send smaller JPEG copies of the variants once, right after the run
+const SIM_IMG = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+function simDelDir(id) { if (/^[\w-]+$/.test(id)) { try { fs.rmSync(path.join(SIM_DIR, id), { recursive: true, force: true }); } catch (e) {} } }
+function simPrune() {
+  const runs = store.read('simulator-runs', []), cut = Date.now() - SIM_KEEP_DAYS * 864e5;
+  const keep = runs.filter((r) => Date.parse(r.at) > cut).slice(-SIM_KEEP_MAX);
+  if (keep.length === runs.length) return;
+  for (const r of runs) if (!keep.includes(r)) simDelDir(r.id);
+  store.write('simulator-runs', keep);
+}
+function simSaveRun(photo, results) {
+  const id = new Date().toISOString().replace(/\D/g, '').slice(0, 14) + '-' + crypto.randomBytes(4).toString('hex');
+  const dir = path.join(SIM_DIR, id);
+  fs.mkdirSync(dir, { recursive: true });
+  const put = (name, dataUrl) => {
+    const m = SIM_IMG.exec(dataUrl || ''); if (!m) return '';
+    const f = name + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+    fs.writeFileSync(path.join(dir, f), Buffer.from(m[2], 'base64')); return f;
+  };
+  const run = { id, at: new Date().toISOString(), photo: put('poza', photo),
+    variants: results.map((r, i) => ({ name: r.name, file: r.image ? put('v' + (i + 1), r.image) : '', error: r.image ? '' : String(r.error || '').slice(0, 300) })) };
+  const runs = store.read('simulator-runs', []); runs.push(run); store.write('simulator-runs', runs);
+  simPrune();
+  simPending.set(id, Date.now());
+  return id;
+}
+setInterval(() => {
+  try { simPrune(); } catch (e) {}
+  const now = Date.now(); for (const [k, t] of simPending) if (now - t > 15 * 60e3) simPending.delete(k);
+}, 3600e3).unref();
 function simSettings() {
   const s = store.read('simulator', {});
   const out = { ...SIM_DEFAULT, ...s };
@@ -834,13 +867,37 @@ async function api(req, res, url) {
     // the reason of a failure is kept for the panel (the salon has to see it); the client never sees Google's messages
     log.push({ at: new Date().toISOString(), ok: results.filter((r) => r.image).length, failed: results.filter((r) => r.error).length, ...(bad ? { err: String(bad.error).slice(0, 400), code: bad.code } : {}) });
     store.write('simulator-log', log.slice(-500));
+    // kept for the salon: the client's photo and what the AI gave (also when this photo gave nothing, so Florin sees why)
+    let runId = '';
+    if (results.some((r) => r.image) || results.every((r) => r.code === 'photo')) {
+      try { runId = simSaveRun(b.photo, results); } catch (e) { console.error('simulator save:', e.message); }
+    }
     if (!results.some((r) => r.image)) {
       if (results.every((r) => r.code === 'photo')) return fail(res, 422, 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.');
       simHits.get(who).pop(); simDay.list.pop();   // not the visitor's fault: the attempt does not count
       // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
       return send(res, 503, JSON.stringify({ error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }), { 'Content-Type': 'application/json; charset=utf-8' });
     }
-    return ok(res, { results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) });   // the photo is processed and not kept on the server
+    return ok(res, { run: runId, results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) });
+  }
+  // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
+  if (p === '/api/simulator/keep' && m === 'POST') {
+    let b; try { b = await readBody(req, 8e6); } catch (e) { return fail(res, 413, 'Prea mare.'); }
+    const id = String(b.run || ''), t = simPending.get(id);
+    if (!t || Date.now() - t > 15 * 60e3 || !/^[\w-]+$/.test(id)) return fail(res, 404, 'Nu există.');
+    simPending.delete(id);
+    const runs = store.read('simulator-runs', []), run = runs.find((r) => r.id === id);
+    if (!run) return fail(res, 404, 'Nu există.');
+    for (const x of Array.isArray(b.images) ? b.images.slice(0, 3) : []) {
+      const v = run.variants[Number(x && x.i)], mm = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec((x && x.image) || '');
+      if (!v || !v.file || !mm || mm[1].length > 2.5e6) continue;
+      const f = 'v' + (Number(x.i) + 1) + '.jpg', old = v.file;
+      fs.writeFileSync(path.join(SIM_DIR, id, f), Buffer.from(mm[1], 'base64'));
+      if (old !== f) { try { fs.unlinkSync(path.join(SIM_DIR, id, old)); } catch (e) {} }
+      v.file = f;
+    }
+    store.write('simulator-runs', runs);
+    return ok(res, { ok: true });
   }
 
   if (p === '/api/consult' && m === 'POST') {
@@ -1365,6 +1422,22 @@ async function api(req, res, url) {
     store.write('simulator', sim);
     if (typeof b.geminiKey === 'string' && gemini.cleanKey(b.geminiKey)) { const sec = store.secrets(); sec.geminiKey = gemini.cleanKey(b.geminiKey).slice(0, 200); store.saveSecrets(sec); }
     return ok(res, { ...sim, ...simKeyInfo() });
+  }
+  // simulations kept for the salon: the client's photo and the variants, newest first
+  if (p === '/api/admin/simulator/runs' && m === 'GET') {
+    simPrune();
+    return ok(res, { days: SIM_KEEP_DAYS, runs: store.read('simulator-runs', []).slice().reverse() });
+  }
+  const sr = p.match(/^\/api\/admin\/simulator\/runs\/([\w-]+)(?:\/((?:poza|v[1-3])\.(?:jpg|png|webp)))?$/);
+  if (sr && sr[2] && m === 'GET') {
+    const full = path.join(SIM_DIR, sr[1], sr[2]);
+    if (!fs.existsSync(full)) return fail(res, 404, 'Poza nu există.');
+    return send(res, 200, fs.readFileSync(full), { 'Content-Type': TYPES['.' + sr[2].split('.').pop()], 'Cache-Control': 'private, max-age=86400' });
+  }
+  if (sr && !sr[2] && m === 'DELETE') {
+    simDelDir(sr[1]);
+    store.write('simulator-runs', store.read('simulator-runs', []).filter((r) => r.id !== sr[1]));
+    return ok(res, { ok: true });
   }
   if (p === '/api/admin/simulator/test' && m === 'POST') {
     try { const sim = simSettings(); return ok(res, { model: await gemini.test(store.secrets().geminiKey, sim.model) }); }

@@ -252,7 +252,7 @@
       <!-- PLĂȚI CU CARDUL + E-MAIL -->
       <section data-view="simulator" hidden>
         <div class="bar"><h2>Simulator AI de culoare</h2><a class="btn btn--gold" id="simOpen" href="../simulator.html" target="_blank" rel="noopener">Deschide pagina ↗</a></div>
-        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Cât timp e doar <b>pornit</b>, simulatorul nu apare nicăieri pe site: îl poți testa tu din linkul direct. Când bifezi și <b>„Arată-l pe site”</b>, apare în meniu și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare vizitatoare poate face cel mult 6 simulări pe oră, iar în total pe zi cât pui la „Limită simulări pe zi”. Poza nu se păstrează pe server.</div>
+        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Cât timp e doar <b>pornit</b>, simulatorul nu apare nicăieri pe site: îl poți testa tu din linkul direct. Când bifezi și <b>„Arată-l pe site”</b>, apare în meniu și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare vizitatoare poate face cel mult 6 simulări pe oră, iar în total pe zi cât pui la „Limită simulări pe zi”. Poza clientei și variantele primite se păstrează 30 de zile mai jos, la „Simulări făcute”, ca să vezi dacă AI-ul colorează bine; apoi se șterg singure.</div>
         <div class="cards" id="simCards"></div>
         <form class="panel form" id="simForm">
           <label class="check"><input type="checkbox" name="enabled"> Simulatorul este pornit <small>(merge din linkul direct – poți să-l testezi tu)</small></label>
@@ -271,6 +271,11 @@
           <div class="row"><button class="btn btn--gold" type="submit">Salvează</button><button class="btn" type="button" id="simTest">Testează cheia</button></div>
           <p class="note" id="simMsg" role="status"></p>
         </form>
+        <div class="panel">
+          <div class="row row--end"><h3 style="margin:0">Simulări făcute</h3><span class="sp"></span><small class="muted" id="simRunsInfo"></small></div>
+          <p class="muted">Poza clientei și ce a dat AI-ul la fiecare culoare. Apasă pe o poză ca s-o vezi mare. Dacă o culoare nu iese cum trebuie, schimbă-i „Descrierea pentru AI” de mai sus.</p>
+          <div id="simRuns" class="simruns"></div>
+        </div>
       </section>
 
       <section data-view="plati" hidden>
