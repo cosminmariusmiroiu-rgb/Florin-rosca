@@ -1084,3 +1084,21 @@ a.credit:hover { transform: translateY(-2px); border-color: rgba(214,90,220,.7);
 .sim__left.is-out, .sim__left--res { opacity: 1; padding: .75rem 1rem; border-radius: 14px; border: 1px solid rgba(212,169,69,.45); background: rgba(212,169,69,.08); color: var(--gold-hi); font-weight: 600; }
 .sim__left--res { margin: 0 0 14px; text-align: left; }
 
+/* main page: the colour simulator button, first in the hero (shown only while the simulator is on the site) */
+.btn--sim[hidden] { display: none; }
+.btn--sim { flex: 1 1 100%; max-width: max-content; white-space: nowrap; --h: 58px; gap: 12px; padding: 0 10px 0 26px; justify-content: space-between; letter-spacing: .1em; color: var(--gold-hi); background: rgba(12,11,9,.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 14px 40px -16px rgba(212,169,69,.55); }
+.btn--sim::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: linear-gradient(90deg, #c99a35, #f6e3a1, #fffaf0, #f6e3a1, #c99a35, #8a6418, #c99a35); background-size: 300% 100%; animation: simBorder 5s linear infinite; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); z-index: 1; pointer-events: none; }
+.btn--sim span i { font-style: normal; display: inline-block; margin-right: 4px; animation: simSpark 2.4s ease-in-out infinite; }
+.btn--sim b { position: relative; z-index: 2; flex: none; height: 38px; padding: 0 16px; display: grid; place-items: center; border-radius: 999px; background: var(--gold-grad); color: #120d02; font: 700 11px/1 var(--f-sans); letter-spacing: .14em; }
+.btn--sim:hover { transform: translateY(-2px); box-shadow: 0 20px 50px -16px rgba(212,169,69,.75); }
+@keyframes simBorder { to { background-position: 300% 0; } }
+@keyframes simSpark { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.25) rotate(12deg); } }
+@media (max-width: 560px) { .btn--sim { max-width: 100%; white-space: normal; --h: auto; min-height: 58px; padding: 10px 8px 10px 18px; font-size: 11.5px; letter-spacing: .06em; text-align: left; line-height: 1.35; } .btn--sim b { height: 34px; padding: 0 12px; font-size: 10px; } }
+/* phone quick bar: the simulator between "Programează-te" and "Sună" while it is on the site */
+.quickbar a[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  .quickbar__sim { flex: 1.15; position: relative; color: var(--gold-hi); border: 1px solid rgba(246,227,161,.85); background: rgba(212,169,69,.12); box-shadow: inset 0 0 14px rgba(212,169,69,.25); }
+  .quickbar:has(.quickbar__sim:not([hidden])) a { font-size: 14px; padding: 0 6px; white-space: nowrap; }
+  .quickbar:has(.quickbar__sim:not([hidden])) .quickbar__main { flex: 1.45; }
+}
+
