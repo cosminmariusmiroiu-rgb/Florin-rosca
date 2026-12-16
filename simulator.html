@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612162040">
+  <link rel="stylesheet" href="css/style.css?v=202612162045">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -111,12 +111,41 @@
         res.textContent = 'Azi mai poți face ' + plural(left) + '.'; res.hidden = false; $('#simAgain').style.display = '';
       }
     }
+    // every answer from the site is read safely: whatever goes wrong, the client gets a message in Romanian
+    function call(url, opts) {
+      return fetch(url, opts).then(function (r) {
+        return r.text().then(function (t) {
+          var d = null; try { d = JSON.parse(t); } catch (e) {}
+          if (!d) throw new Error(r.status >= 500 || r.status === 0 ? 'Site-ul nu a răspuns de data aceasta (probabil tocmai se actualiza). Încearcă din nou peste câteva secunde.' : 'Am primit un răspuns neașteptat de la site. Încearcă din nou.');
+          if (!r.ok) { var e = new Error(d.error || 'Simularea nu a reușit. Încearcă din nou.'); e.left = d.left; throw e; }
+          return d;
+        });
+      }, function () { throw new Error('Nu am putut lua legătura cu site-ul. Verifică internetul și încearcă din nou.'); });
+    }
+    // the simulation runs on the server; ask every 3 seconds until it is ready (at most about 4 minutes)
+    function waitJob(id) {
+      var t0 = Date.now(), misses = 0;
+      return new Promise(function (resolve, reject) {
+        (function ask() {
+          if (Date.now() - t0 > 240e3) return reject(new Error('Simularea durează neobișnuit de mult. Încearcă din nou peste un minut.'));
+          call('api/simulator/job/' + id, { cache: 'no-store' }).then(function (d) {
+            misses = 0;
+            if (d.pending) return setTimeout(ask, 3000);
+            resolve(d);
+          }, function (x) {
+            // a short network hiccup on the phone: ask again a few times before giving up
+            if (/legătura|nu a răspuns/.test(x.message) && ++misses < 5) return setTimeout(ask, 4000);
+            reject(x);
+          });
+        })();
+      });
+    }
     function info(first) {
-      fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      call('api/simulator/info', { cache: 'no-store' }).then(function (d) {
         if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; return; }
         per = d.perClient || per; boss = !!d.admin;
         showLeft(d.left); $('#simLeftRes').hidden = true;
-      }).catch(function () { if (first) { $('#simErr').textContent = 'Simulatorul funcționează doar pe site-ul salonului.'; $('#simGo').disabled = true; } });
+      }).catch(function () { if (first) { $('#simErr').textContent = 'Nu am putut verifica simulatorul acum. Reîncarcă pagina peste câteva secunde.'; $('#simGo').disabled = true; } });
     }
     info(true);
     // back on the page (the salon may have changed the limit meanwhile): read it again
@@ -148,8 +177,8 @@
       if (!$('#simConsent').checked) { err.textContent = 'Bifează acordul pentru poză.'; return; }
       err.textContent = '';
       $('#simForm').hidden = true; $('#simWait').hidden = false; $('#simRes').hidden = true;
-      fetch('api/simulator', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: photo, consent: true }) })
-        .then(function (r) { return r.json().then(function (d) { if (!r.ok) { var e = new Error(d.error || 'Simularea nu a reușit.'); e.left = d.left; throw e; } return d; }); })
+      call('api/simulator', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: photo, consent: true }) })
+        .then(function (d) { return d.job ? waitJob(d.job) : d; })
         .then(function (d) {
           $('#simGrid').innerHTML = '<figure class="sim__item sim__item--orig"><img src="' + photo + '" alt="Poza ta"><figcaption>Acum</figcaption></figure>' +
             d.results.map(function (r) {

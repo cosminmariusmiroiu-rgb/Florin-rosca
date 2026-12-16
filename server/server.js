@@ -763,6 +763,71 @@ function simSettings() {
   return out;
 }
 
+// background simulations: id -> { dev, at, done, code, body }; finished ones are dropped a few minutes after the page got them
+const simJobs = new Map();
+setInterval(() => { const now = Date.now(); for (const [k, j] of simJobs) if ((j.seen && now - j.seen > 5 * 60e3) || now - j.at > 30 * 60e3) simJobs.delete(k); }, 60e3).unref();
+async function simWork(sim, key, photo, { dev, who, boss, per }) {
+  // first the AI looks at her hair and picks 3 colours it can reach (Florin's rules from the panel); if that does not work, the 3 fixed colours
+  let colors = sim.colors.slice(0, 3), analysis = null, analysisError = '';
+  if (sim.autoColors !== false) {
+    try {
+      analysis = await gemini.analyzeHair(sim, key, photo, { ...SIM_DEFAULT.rules, ...(sim.rules || {}) });
+      colors = analysis.colors.map((c, i) => ({ id: 'a' + (i + 1), name: c.name, description: c.description, chance: c.chance }));
+      if (analysis.model && analysis.model !== sim.analysisModel) { const s2 = simSettings(); s2.analysisModel = analysis.model; store.write('simulator', s2); }
+    } catch (e) { analysisError = String(e.message || e).slice(0, 300); console.error('simulator analysis:', analysisError); }
+  }
+  if (!colors.length) { simDay.list.pop(); return { code: 400, body: { error: 'Simulatorul nu are culori setate încă. Încearcă mai târziu.' } }; }
+  // each colour gets up to 3 tries (Gemini sometimes sends no picture); stops early for key / payment / model problems and after about 2 minutes
+  const started = Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const one = async (c) => {
+    const base = { id: c.id, name: c.name, chance: c.chance || '', description: c.description };
+    let last, tries = 0;
+    for (let i = 0; i < 3; i++) {
+      if (i && Date.now() - started > 120e3) break;
+      tries++;
+      try { return { ...base, tries, image: await gemini.editHair(sim, key, photo, c, i) }; }
+      catch (e) {
+        last = e;
+        if (['key', 'billing', 'model'].includes(e.code)) break;
+        if (e.code === 'safety' && i >= 1) break;          // blocked twice for safety: a third try will not change it
+        if (e.code === 'quota' || e.code === 'net') await wait(2500);
+      }
+    }
+    return { ...base, tries, error: last ? last.message : 'eroare', code: (last && last.code) || 'api' };
+  };
+  const run = () => Promise.all(colors.map(one));
+  let results = await run();
+  // the model written in the panel no longer exists at Google: take the newest image model the key can use, remember it, try once more
+  if (results.every((r) => r.code === 'model')) {
+    try {
+      const next = await gemini.pickImageModel(key);
+      if (next && next !== sim.model) { const s2 = simSettings(); s2.model = next; store.write('simulator', s2); sim.model = next; results = await run(); }
+    } catch (e) { console.error('simulator model:', e.message); }
+  }
+  const bad = results.find((r) => r.error);
+  const log = store.read('simulator-log', []);
+  // the reason of a failure is kept for the panel (the salon has to see it); the client gets it in plain words
+  log.push({ at: new Date().toISOString(), ok: results.filter((r) => r.image).length, failed: results.filter((r) => r.error).length, ...(bad ? { err: String(bad.error).slice(0, 400), code: bad.code } : {}) });
+  store.write('simulator-log', log.slice(-500));
+  // kept for the salon: the client's photo and what the AI gave (also when this photo gave nothing, so Florin sees why)
+  let runId = '';
+  const photoFault = (r) => r.code === 'photo' || r.code === 'safety';
+  const counts = results.some((r) => r.image) || results.every(photoFault);
+  if (counts) {
+    const extra = analysis ? { auto: true, category: analysis.category, hair: analysis.hair } : { auto: false, ...(analysisError ? { analysisError } : {}) };
+    try { runId = simSaveRun(photo, results, extra); } catch (e) { console.error('simulator save:', e.message); }
+    if (!boss) simCount(dev, who, 1);   // counted only now, when she got an answer
+  } else simDay.list.pop();             // not her fault: the attempt does not count
+  const left = boss ? 99 : simLeft(sim, simQuota(), dev, who);
+  if (!results.some((r) => r.image)) {
+    if (results.every(photoFault)) return { code: 422, body: { error: 'Din această poză nu a ieșit nicio variantă. ' + simWhy(results[0]), left, admin: boss } };
+    // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
+    return { code: 503, body: { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu; încercarea nu ți s-a socotit.', reason: (bad && bad.code) || 'api' } };
+  }
+  return { code: 200, body: { run: runId, left, admin: boss, perClient: per, hair: analysis ? analysis.hair : '',
+    results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: simWhy(r) })) } };
+}
+
 /* ---------- routes ---------- */
 async function api(req, res, url) {
   const p = url.pathname, m = req.method;
@@ -885,79 +950,37 @@ async function api(req, res, url) {
     return send(res, 200, { enabled: !!(sim.enabled && store.secrets().geminiKey), onSite: !!(sim.enabled && sim.onSite && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })),
       perClient: Math.max(1, Number(sim.perClient) || 2), left: simLeft(sim, simQuota(), dev, ip(req)), admin: auth.isAdmin(req) }, { 'Set-Cookie': simCookie(req, dev) });
   }
+  // the simulation runs in the background (it can take over a minute: Cloudflare cuts requests after 100 s); the page asks every few seconds
   if (p === '/api/simulator' && m === 'POST') {
     const sim = simSettings(), key = store.secrets().geminiKey;
     if (!sim.enabled || !key) return fail(res, 403, 'Simulatorul nu este pornit încă.');
     let b;
-    try { b = await readBody(req, 12e6); } catch (e) { return fail(res, 413, 'Poza este prea mare.'); }
+    try { b = await readBody(req, 12e6); } catch (e) { return fail(res, 413, 'Poza este prea mare. Încearcă altă poză.'); }
     if (!b.consent) return fail(res, 400, 'Bifează acordul pentru folosirea pozei.');
-    // limit: `perClient` simulations a day for each client, `dailyLimit` a day in total (costs)
+    if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.photo || '')) return fail(res, 400, 'Poza nu a putut fi citită. Încearcă altă poză.');
+    // limit: `perClient` simulations a day for each client (counted only when she gets a result), `dailyLimit` a day in total (costs)
     const now = Date.now(), who = ip(req), dev = simDevice(req) || crypto.randomBytes(16).toString('hex'), per = Math.max(1, Number(sim.perClient) || 2);
     const cookie = { 'Set-Cookie': simCookie(req, dev) };
     simDay.list = simDay.list.filter((t) => now - t < 864e5);
     const boss = auth.isAdmin(req);   // Florin, logged in to the panel on this phone: no per-client limit, so he can test
+    for (const [k, j] of simJobs) if (j.dev === dev && !j.done) return send(res, 429, { error: 'Ai deja o simulare în lucru. Așteaptă să se termine.' }, cookie);
     if (!boss && !simLeft(sim, simQuota(), dev, who)) return send(res, 429, { error: `Ai atins limita de ${per} ${per === 1 ? 'simulare' : 'simulări'} pe azi. Poți încerca din nou mâine.`, left: 0, limit: 'client' }, cookie);
-    if (simDay.list.length >= (sim.dailyLimit || 60)) return send(res, 429, { error: 'Limita de simulări pe azi a fost atinsă. Încearcă mâine.', limit: 'day' }, cookie);
-    if (!boss) simCount(dev, who, 1);
+    if (simDay.list.length >= (sim.dailyLimit || 60)) return send(res, 429, { error: 'Limita de simulări pe azi a salonului a fost atinsă. Încearcă mâine.', limit: 'day' }, cookie);
     simDay.list.push(now);
-    // first the AI looks at her hair and picks 3 colours it can reach (Florin's rules from the panel); if that does not work, the 3 fixed colours
-    let colors = sim.colors.slice(0, 3), analysis = null, analysisError = '';
-    if (sim.autoColors !== false) {
-      try {
-        analysis = await gemini.analyzeHair(sim, key, b.photo, { ...SIM_DEFAULT.rules, ...(sim.rules || {}) });
-        colors = analysis.colors.map((c, i) => ({ id: 'a' + (i + 1), name: c.name, description: c.description, chance: c.chance }));
-        if (analysis.model && analysis.model !== sim.analysisModel) { const s2 = simSettings(); s2.analysisModel = analysis.model; store.write('simulator', s2); }
-      } catch (e) { analysisError = String(e.message || e).slice(0, 300); console.error('simulator analysis:', analysisError); }
-    }
-    if (!colors.length) return fail(res, 400, 'Nu sunt setate culori în panou.');
-    // each colour gets up to 3 tries (Gemini sometimes sends no picture); stops early for key / payment / model problems and after about 75 s
-    const started = Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const one = async (c) => {
-      const base = { id: c.id, name: c.name, chance: c.chance || '', description: c.description };
-      let last, tries = 0;
-      for (let i = 0; i < 3; i++) {
-        if (i && Date.now() - started > 75e3) break;
-        tries++;
-        try { return { ...base, tries, image: await gemini.editHair(sim, key, b.photo, c, i) }; }
-        catch (e) {
-          last = e;
-          if (['key', 'billing', 'model'].includes(e.code)) break;
-          if (e.code === 'safety' && i >= 1) break;          // blocked twice for safety: a third try will not change it
-          if (e.code === 'quota' || e.code === 'net') await wait(2500);
-        }
-      }
-      return { ...base, tries, error: last ? last.message : 'eroare', code: (last && last.code) || 'api' };
-    };
-    const run = () => Promise.all(colors.map(one));
-    let results = await run();
-    // the model written in the panel no longer exists at Google: take the newest image model the key can use, remember it, try once more
-    if (results.every((r) => r.code === 'model')) {
-      try {
-        const next = await gemini.pickImageModel(key);
-        if (next && next !== sim.model) { const s2 = simSettings(); s2.model = next; store.write('simulator', s2); sim.model = next; results = await run(); }
-      } catch (e) { console.error('simulator model:', e.message); }
-    }
-    const bad = results.find((r) => r.error);
-    const log = store.read('simulator-log', []);
-    // the reason of a failure is kept for the panel (the salon has to see it); the client never sees Google's messages
-    log.push({ at: new Date().toISOString(), ok: results.filter((r) => r.image).length, failed: results.filter((r) => r.error).length, ...(bad ? { err: String(bad.error).slice(0, 400), code: bad.code } : {}) });
-    store.write('simulator-log', log.slice(-500));
-    // kept for the salon: the client's photo and what the AI gave (also when this photo gave nothing, so Florin sees why)
-    let runId = '';
-    const photoFault = (r) => r.code === 'photo' || r.code === 'safety';
-    if (results.some((r) => r.image) || results.every(photoFault)) {
-      const extra = analysis ? { auto: true, category: analysis.category, hair: analysis.hair } : { auto: false, ...(analysisError ? { analysisError } : {}) };
-      try { runId = simSaveRun(b.photo, results, extra); } catch (e) { console.error('simulator save:', e.message); }
-    }
-    if (!results.some((r) => r.image)) {
-      if (results.every(photoFault)) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. ' + simWhy(results[0]), left: boss ? 99 : simLeft(sim, simQuota(), dev, who), admin: boss }, cookie);
-      if (!boss) simCount(dev, who, -1);
-      simDay.list.pop();   // not the visitor's fault: the attempt does not count
-      // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
-      return send(res, 503, { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }, cookie);
-    }
-    return send(res, 200, { run: runId, left: boss ? 99 : simLeft(sim, simQuota(), dev, who), admin: boss, perClient: per, hair: analysis ? analysis.hair : '',
-      results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: simWhy(r) })) }, cookie);
+    const id = crypto.randomBytes(12).toString('hex'), job = { dev, at: now, done: false };
+    simJobs.set(id, job);
+    simWork(sim, key, b.photo, { dev, who, boss, per }).then((r) => Object.assign(job, r, { done: true }))
+      .catch((e) => { console.error('simulator:', e.message); simDay.list.pop(); Object.assign(job, { done: true, code: 503, body: { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.' } }); });
+    return send(res, 202, { job: id }, cookie);
+  }
+  const sj = p.match(/^\/api\/simulator\/job\/([a-f0-9]{24})$/);
+  if (sj && m === 'GET') {
+    const job = simJobs.get(sj[1]);
+    // gone: the site restarted meanwhile (an update) – the attempt was not counted
+    if (!job) return send(res, 404, { error: 'Simularea s-a întrerupt (site-ul tocmai se actualiza). Încearcă din nou; încercarea nu ți s-a socotit.', gone: true });
+    if (!job.done) return ok(res, { pending: true });
+    job.seen = job.seen || Date.now();
+    return send(res, job.code, job.body);
   }
   // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
   if (p === '/api/simulator/keep' && m === 'POST') {
