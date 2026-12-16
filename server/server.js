@@ -664,7 +664,9 @@ async function saveConsult(body, origin) {
 /* ---------- AI hair simulator settings ---------- */
 const SIM_DEFAULT = {
   enabled: false,
-  model: 'gemini-2.5-flash-image',
+  model: '',              // empty = automatic: the newest Nano Banana this key may use (or Pro, see quality)
+  quality: 'auto',        // 'auto' = newest Nano Banana · 'pro' = Nano Banana Pro (slower, dearer)
+  retouch: true,          // light, natural retouch of the face (skin, light); face shape never changes
   accessCode: '',
   dailyLimit: 30,
   perClient: 2,           // simulations a day for each client (her phone / browser)
@@ -759,6 +761,7 @@ function simSettings() {
   const s = store.read('simulator', {});
   const out = { ...SIM_DEFAULT, ...s };
   if (!out.accessCode) { out.accessCode = crypto.randomBytes(3).toString('hex').toUpperCase(); store.write('simulator', out); }
+  if (!out.modelAuto) { if (out.model === 'gemini-2.5-flash-image') out.model = ''; out.modelAuto = true; store.write('simulator', out); }   // the old fixed default becomes automatic (newest model)
   if (!out.limit30) { out.dailyLimit = 30; out.limit30 = true; store.write('simulator', out); }   // asked by the salon: at most 30 simulations a day (once; the panel can change it later)
   return out;
 }
@@ -766,13 +769,23 @@ function simSettings() {
 // background simulations: id -> { dev, at, done, code, body }; finished ones are dropped a few minutes after the page got them
 const simJobs = new Map();
 setInterval(() => { const now = Date.now(); for (const [k, j] of simJobs) if ((j.seen && now - j.seen > 5 * 60e3) || now - j.at > 30 * 60e3) simJobs.delete(k); }, 60e3).unref();
+// the image model for this simulation: the one typed in the panel, else the newest Nano Banana this key may use (or Pro), looked up at most every 6 hours
+let simAuto = { at: 0, want: '', model: '' };
+async function simImageModel(sim, key) {
+  if (sim.model) return sim.model;
+  const want = sim.quality === 'pro' ? 'pro' : 'auto';
+  if (simAuto.model && simAuto.want === want && Date.now() - simAuto.at < 6 * 3600e3) return simAuto.model;
+  try { const m = await gemini.pickImageModel(key, want); if (m) { simAuto = { at: Date.now(), want, model: m }; return m; } } catch (e) { console.error('simulator image model:', e.message); }
+  return 'gemini-2.5-flash-image';
+}
 async function simWork(sim, key, photo, { dev, who, boss, per }) {
+  sim.model = await simImageModel(sim, key);
   // first the AI looks at her hair and picks 3 colours it can reach (Florin's rules from the panel); if that does not work, the 3 fixed colours
   let colors = sim.colors.slice(0, 3), analysis = null, analysisError = '';
   if (sim.autoColors !== false) {
     try {
       analysis = await gemini.analyzeHair(sim, key, photo, { ...SIM_DEFAULT.rules, ...(sim.rules || {}) });
-      colors = analysis.colors.map((c, i) => ({ id: 'a' + (i + 1), name: c.name, description: c.description, chance: c.chance }));
+      colors = analysis.colors.map((c, i) => ({ id: 'a' + (i + 1), name: c.name, description: c.description, chance: c.chance, length: analysis.length }));
       if (analysis.model && analysis.model !== sim.analysisModel) { const s2 = simSettings(); s2.analysisModel = analysis.model; store.write('simulator', s2); }
     } catch (e) { analysisError = String(e.message || e).slice(0, 300); console.error('simulator analysis:', analysisError); }
   }
@@ -801,7 +814,7 @@ async function simWork(sim, key, photo, { dev, who, boss, per }) {
   if (results.every((r) => r.code === 'model')) {
     try {
       const next = await gemini.pickImageModel(key);
-      if (next && next !== sim.model) { const s2 = simSettings(); s2.model = next; store.write('simulator', s2); sim.model = next; results = await run(); }
+      if (next && next !== sim.model) { if (simSettings().model) { const s2 = simSettings(); s2.model = next; store.write('simulator', s2); } else simAuto = { at: Date.now(), want: sim.quality === 'pro' ? 'pro' : 'auto', model: next }; sim.model = next; results = await run(); }
     } catch (e) { console.error('simulator model:', e.message); }
   }
   const bad = results.find((r) => r.error);
@@ -1508,14 +1521,16 @@ async function api(req, res, url) {
     const sim = simSettings(), log = store.read('simulator-log', []);
     const today = new Date().toISOString().slice(0, 10);
     const made = log.filter((x) => x.ok > 0), last = log[log.length - 1];
-    return ok(res, { ...sim, ...simKeyInfo(), today: made.filter((x) => x.at.slice(0, 10) === today).length, total: made.length,
+    return ok(res, { ...sim, ...simKeyInfo(), modelInUse: sim.model || (simAuto.want === (sim.quality === 'pro' ? 'pro' : 'auto') ? simAuto.model : ''), today: made.filter((x) => x.at.slice(0, 10) === today).length, total: made.length,
       lastError: last && last.err && !last.ok ? { at: last.at, text: last.err, code: last.code || 'api' } : null });
   }
   if (p === '/api/admin/simulator' && m === 'PUT') {
     const b = await readBody(req), sim = simSettings();
     sim.enabled = !!b.enabled;
     sim.onSite = !!b.onSite;
-    sim.model = str(b.model, 80) || SIM_DEFAULT.model;
+    sim.model = str(b.model, 80);
+    if (b.quality !== undefined) sim.quality = b.quality === 'pro' ? 'pro' : 'auto';
+    if (b.retouch !== undefined) sim.retouch = !!b.retouch;
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
     sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 30)));
     if (b.perClient !== undefined) sim.perClient = Math.max(1, Math.min(100, Math.round(num(b.perClient) || 2)));
@@ -1545,7 +1560,7 @@ async function api(req, res, url) {
     return ok(res, { ok: true });
   }
   if (p === '/api/admin/simulator/test' && m === 'POST') {
-    try { const sim = simSettings(); return ok(res, { model: await gemini.test(store.secrets().geminiKey, sim.model) }); }
+    try { const sim = simSettings(), key = store.secrets().geminiKey; return ok(res, { model: await gemini.test(key, await simImageModel(sim, key)) }); }
     catch (e) { return fail(res, 400, e.message); }
   }
 

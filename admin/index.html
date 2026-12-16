@@ -259,13 +259,15 @@
           <label class="check"><input type="checkbox" name="onSite"> Arată-l pe site <small>(în meniu și pe pagina principală, pentru toate clientele)</small></label>
           <div class="grid2">
             <label>Cheia Gemini <small>(aistudio.google.com → Get API key → butonul Copy)</small><input name="geminiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="lipește aici cheia (începe cu AQ. sau AIza)"><small id="simKeyHint" class="muted"></small></label>
-            <label>Model Gemini<input name="model" placeholder="gemini-2.5-flash-image"></label>
+            <label>Calitatea pozelor<select name="quality"><option value="auto">Cel mai nou Nano Banana (recomandat)</option><option value="pro">Nano Banana Pro – cel mai fidel, mai lent și mai scump</option></select><small class="muted" id="simModelInUse"></small></label>
+            <label>Model Gemini <small>(gol = automat; scrie unul doar dacă vrei un model anume)</small><input name="model" placeholder="automat"></label>
             <label>Limită simulări pe zi <small>(în total, pentru toate clientele; se salvează singur)</small><input name="dailyLimit" type="number" min="1" max="1000"></label>
             <label>Simulări pe zi pentru fiecare clientă <small>(se salvează singur)</small><input name="perClient" type="number" min="1" max="100"></label>
           </div>
           <p class="muted" id="simKeyState"></p>
           <p class="note bad" id="simLastErr" hidden></p>
           <div class="row"><button class="btn" type="button" id="simCopy">🔗 Copiază linkul simulatorului</button></div>
+          <label class="check"><input type="checkbox" name="retouch"> Retuș ușor al feței în poze <small>(piele mai uniformă, ochi luminoși, lumină frumoasă; forma feței nu se schimbă, ca persoana să se recunoască)</small></label>
           <h3>Culorile alese de AI după părul clientei</h3>
           <label class="check"><input type="checkbox" name="autoColors"> AI-ul se uită întâi la părul clientei (negru vopsit, brunet, blond, roșu) și alege singur 3 culori la care se poate ajunge <small>(recomandat)</small></label>
           <div class="grid2 simrules">

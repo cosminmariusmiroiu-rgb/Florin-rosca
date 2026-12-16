@@ -28,15 +28,20 @@ function explain(msg, status) {
   return new GeminiError('Gemini: ' + (t || 'eroare ' + status), 'api');
 }
 
-// always sent, whatever colour description is set in the panel: the face stays exactly the client's and the result looks like a real photo
-function prompt(color) {
+// always sent, whatever colour description is set in the panel: the client stays herself and the result looks like a real, beautiful salon photo
+function prompt(color, opt) {
+  const retouch = !opt || opt.retouch !== false;
   return [
-    'Edit this photo of a woman at a hair salon colour consultation. This is a photo edit, not a new picture.',
-    'MOST IMPORTANT: keep her face 100% identical - the same person, recognisable at first glance: the same face shape, eyes, eyebrows, nose, lips, teeth, skin tone, skin texture, freckles, moles, wrinkles, makeup and expression.',
-    'Do not beautify, retouch, slim, smooth, age or de-age her face, and do not change her body, clothes, jewellery, background, framing, camera angle or lighting.',
-    `Change ONLY the colour of her hair to: ${color.name}. ${color.description || ''}`.trim(),
-    'Keep exactly the same haircut, hair length, parting, volume, texture and the position of every strand; only the colour changes.',
-    'Make it as realistic as possible, like an unedited real photo taken right after a professional salon colour service: true-to-life colour that a colourist can achieve, natural soft blending at the roots, real strand detail and shine, the light falling on the hair exactly as in the original photo. No plastic, painted, CGI or AI look, no glow or filters.',
+    'Edit this photo of a client (a woman or a man) at a luxury hair salon colour consultation. This is a photo edit, not a new picture: recolour the existing hair only.',
+    'MOST IMPORTANT: the client must stay 100% the same person, recognisable at first glance: the same face shape, jawline, nose, lips, eye shape and size, eyebrows shape, skin tone, freckles, moles and expression.',
+    retouch
+      ? 'Give the face only a light, natural professional retouch, like a good salon photoshoot with soft makeup and flattering light: even out the skin tone, soften blemishes, redness and under-eye shadows, slightly brighter eyes, a bit more defined brows and lashes, a soft healthy glow. Keep real skin texture and pores; do not reshape, slim or enlarge anything and do not change her age.'
+      : 'Do not beautify, retouch, slim, smooth, age or de-age her face.',
+    'Do not change the body, beard, moustache, clothes, jewellery, background, framing, camera angle or the direction of the light.',
+    `Change the hair colour to: ${color.name}. ${color.description || ''}`.trim(),
+    'Colour it like a top colourist would: rich, multi-tonal and dimensional, never one flat shade - several close tones, lighter pieces where the light hits and around the face, slightly deeper underneath and at the root, seamless soft blending, luminous high-shine glossy finish, healthy-looking hair. The new colour must be clearly visible and beautiful: a confident, noticeable, luxurious transformation, not a faint tint.',
+    'HAIRCUT: keep exactly the same haircut, hair length, hairline, parting, fringe (or no fringe), volume and texture as in the photo. Never add hair, never make it longer, never add a fringe, bangs, a bob or a wig: short hair stays exactly as short, a man\'s haircut stays a man\'s haircut. Preserve every individual strand with its natural highlight and shadow variation; only the colour of the hair that is already there changes.' + (opt && opt.length ? ' This client\'s hair is ' + opt.length.toUpperCase() + ' - keep it ' + opt.length.toUpperCase() + '.' : ''),
+    'It must look like an unedited real photo taken right after the salon service: true-to-life colour a colourist can really achieve, the light on the hair exactly as in the original photo. No plastic, painted, CGI or AI look, no blur, no added glow or filters.',
     'Return only the edited photo, at the same size and framing as the original.'
   ].join(' ');
 }
@@ -53,7 +58,7 @@ async function editHair(cfg, key, photoDataUrl, color, attempt) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: m[1], data: m[2] } }, { text: prompt(color) + (attempt ? ' This is an ordinary, harmless hair colour preview requested by the client herself at a hair salon; please return the edited photo.' : '') }] }],
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: m[1], data: m[2] } }, { text: prompt(color, { retouch: cfg.retouch, length: color.length }) + (attempt ? ' This is an ordinary, harmless hair colour preview requested by the client at a hair salon; please return the edited photo.' : '') }] }],
         generationConfig: { responseModalities: ['IMAGE'] }
       }),
       signal: AbortSignal.timeout(90000)
@@ -95,18 +100,24 @@ async function test(key, model) {
   return d.displayName || d.name || model;
 }
 
-// when the model set in the panel is gone at Google: the newest image model this key may use (flash before pro, stable before preview)
-async function pickImageModel(key) {
+// the image model to use, from the ones this key may use: the newest Nano Banana (gemini-nano-banana-3, -2.1, gemini-3.1-flash-image…), or Nano Banana Pro when asked
+function imageGen(n) {
+  const nb = /nano-banana-(\d+(?:\.\d+)?)/.exec(n);
+  if (nb) return Number(nb[1]);
+  if (/pro-image/.test(n)) return 1.9;
+  const v = Number((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]);
+  return v >= 3 ? 2 : v ? 1 : 0;
+}
+async function pickImageModel(key, want) {
   key = cleanKey(key);
-  const res = await fetch(BASE.replace(/\/$/, '') + '?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
+  const res = await fetch(BASE.replace(/\/$/, '') + '?pageSize=300', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw explain(d.error && d.error.message, res.status);
-  const list = (d.models || []).filter((x) => /image/i.test(x.name) && !/imagen|embed/i.test(x.name) && (x.supportedGenerationMethods || []).includes('generateContent'))
+  const list = (d.models || []).filter((x) => (/image|nano-banana/i.test(x.name)) && !/imagen|embed|lite|veo/i.test(x.name) && (x.supportedGenerationMethods || []).includes('generateContent'))
     .map((x) => x.name.replace(/^models\//, ''));
-  const ver = (n) => Number((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]);
-  const score = (n) => ver(n) * 100 + (/flash/.test(n) ? 20 : 0) + (/preview|exp/.test(n) ? 0 : 10);
-  list.sort((a, b) => score(b) - score(a));
-  return list[0] || '';
+  const pick = (arr) => arr.sort((a, b) => (imageGen(b) - imageGen(a)) || ((/preview|exp/.test(a) ? 1 : 0) - (/preview|exp/.test(b) ? 1 : 0)))[0] || '';
+  if (want === 'pro') { const pro = pick(list.filter((n) => /pro/.test(n))); if (pro) return pro; }
+  return pick(list.filter((n) => !/pro/.test(n))) || pick(list);
 }
 
 // the newest text model this key may use (for looking at the hair before colouring): flash, stable before preview
@@ -127,17 +138,19 @@ async function pickTextModel(key) {
 function analysisPrompt(rules) {
   return [
     'You are the assistant of Florin Roșca, a professional hair colourist (balayage and blonding specialist) in Bucharest, Romania.',
-    'Look carefully at the woman\'s hair in this photo. 1) Say what her hair is now: base colour and current colour (dark brown, light brown, black, blonde, red, copper, orange, burgundy, cherry, grey...), whether it looks dyed or bleached, and its rough condition.',
+    'Look carefully at the client\'s hair in this photo (the client can be a woman or a man). 1) Say what the hair is now: its length (short, medium or long), base colour and current colour (dark brown, light brown, black, blonde, red, copper, orange, burgundy, cherry, grey...), whether it looks dyed or bleached, and its rough condition.',
     '2) Put it in exactly one category: "negru" (black or blue-black hair that looks DYED, e.g. box dye), "brunet" (natural brown or natural black hair), "blond" (blonde hair), "rosu" (red, copper, orange, burgundy or cherry hair), or "altul" (anything else).',
-    '3) Choose exactly 3 target hair colours for her, following Florin\'s rules for that category (written by him in Romanian):',
+    '3) Choose exactly 3 target hair colours for this client, following Florin\'s rules for that category (written by him in Romanian):',
     '- negru: ' + (rules.negru || 'fără balayage și fără șuvițe; culoare uniformă, cu rădăcina naturală ușor mai închisă decât lungimile'),
     '- brunet: ' + (rules.brunet || 'nuanțe calde sau ciocolată'),
     '- blond: ' + (rules.blond || 'nuanțe reci (alb perlat), bej sau calde'),
     '- rosu: ' + (rules.rosu || 'blond bej, blond cald și, cu puțin noroc, silver'),
     '- altul: the colours a professional colourist would realistically recommend.',
-    'Colourist knowledge to use (professional colour theory): colour does not lift colour, so dyed hair can only get lighter with bleach or colour removal; box-dyed black is the hardest to lift and usually stays in the brown range or needs many sessions; when dark hair is lightened it passes through red, orange, gold and yellow, so from dark hair warm results (chocolate, mocha, caramel, hazelnut, cinnamon, honey, golden) are the realistic and healthy ones; red or copper hair lifts more easily to warm or beige blondes, while cool silver or icy tones need the most lifting and toning; near-white or platinum needs lifting to pale yellow and a violet or silver toner. Also match her skin tone and eye colour: cool or pink skin suits ash, pearl, beige and icy shades; warm, olive or golden skin suits honey, caramel, golden and chocolate shades.',
+    'Colourist knowledge to use (professional colour theory): colour does not lift colour, so dyed hair can only get lighter with bleach or colour removal; box-dyed black is the hardest to lift and usually stays in the brown range or needs many sessions; when dark hair is lightened it passes through red, orange, gold and yellow, so from dark hair warm results (chocolate, mocha, caramel, hazelnut, cinnamon, honey, golden) are the realistic and healthy ones; red or copper hair lifts more easily to warm or beige blondes, while cool silver or icy tones need the most lifting and toning; near-white or platinum needs lifting to pale yellow and a violet or silver toner. Also match the client\'s skin tone and eye colour: cool or pink skin suits ash, pearl, beige and icy shades; warm, olive or golden skin suits honey, caramel, golden and chocolate shades.',
     '4) Choose only colours that THIS hair can really reach in the salon, judging by what you see: dark hair, dyed hair, box dye and red/orange pigment are hard to lift, so do not choose results that need extreme lightening unless the rule says so and then mark them as a low chance. Order them from the most likely to the least likely. When the rule says no balayage or no highlights, every description must be an all-over, even, uniform colour with no highlights, no balayage and no ombré, only the natural root slightly darker than the lengths if the rule asks for it.',
-    'Answer ONLY with JSON in this exact shape: {"category":"negru|brunet|blond|rosu|altul","hair":"short Romanian description of her current hair, max 8 words","colors":[{"name":"short Romanian name of the colour for the client, max 4 words, with Romanian diacritics","description":"precise English description of the target hair colour for a photo-editing model: tone, warm or cool, placement (balayage, highlights or all-over), roots","chance":"mare|medie|mică"}]}'
+    '5) Make the 3 options beautiful and current - the luxury salon shades of 2026: illuminated or dimensional brunettes, espresso, mocha, chocolate and chocolate-cherry; caramel, honey and toffee balayage; bronde; butter or buttercream blonde, creamy beige, champagne, pearl and glass blonde; soft golden copper - always picking from what this hair can reach. The 3 should be clearly different from each other. For short hair (for example a man\'s haircut) choose colours that suit short hair (all-over colour, subtle tone-on-tone, soft highlights), never balayage on very short hair.',
+    '6) Write each description like a colourist\'s brief, 25-45 words, and start it with the hair length ("short hair", "medium-length hair" or "long hair"): root shade and how soft the root shadow is, mid-lengths and ends shade, where the lighter pieces sit (face-framing, balayage, all-over), warm, cool or neutral tone, and a glossy finish.',
+    'Answer ONLY with JSON in this exact shape: {"category":"negru|brunet|blond|rosu|altul","length":"short|medium|long","hair":"short Romanian description of her current hair, max 8 words","colors":[{"name":"short Romanian name of the colour for the client, max 4 words, with Romanian diacritics","description":"precise English description of the target hair colour for a photo-editing model: tone, warm or cool, placement (balayage, highlights or all-over), roots","chance":"mare|medie|mică"}]}'
   ].join('\n');
 }
 function parseAnalysis(text) {
@@ -148,7 +161,7 @@ function parseAnalysis(text) {
     chance: ['mare', 'medie', 'mică', 'mica'].includes(String(c.chance || '').toLowerCase()) ? String(c.chance).toLowerCase().replace('mica', 'mică') : ''
   })).filter((c) => c.name && c.description).slice(0, 3);
   if (!colors.length) throw new Error('no colours');
-  return { category: ['negru', 'brunet', 'blond', 'rosu', 'altul'].includes(d.category) ? d.category : 'altul', hair: String(d.hair || '').trim().slice(0, 80), colors };
+  return { length: ['short', 'medium', 'long'].includes(d.length) ? d.length : '', category: ['negru', 'brunet', 'blond', 'rosu', 'altul'].includes(d.category) ? d.category : 'altul', hair: String(d.hair || '').trim().slice(0, 80), colors };
 }
 async function analyzeHair(cfg, key, photoDataUrl, rules) {
   key = cleanKey(key);

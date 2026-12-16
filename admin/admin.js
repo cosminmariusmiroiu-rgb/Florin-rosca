@@ -603,7 +603,8 @@
   loaders.simulator = async () => {
     simCfg = await api('admin/simulator');
     const f = $('#simForm');
-    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.perClient.value = simCfg.perClient || 2; f.autoColors.checked = simCfg.autoColors !== false;
+    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.perClient.value = simCfg.perClient || 2; f.autoColors.checked = simCfg.autoColors !== false; f.retouch.checked = simCfg.retouch !== false; f.quality.value = simCfg.quality === 'pro' ? 'pro' : 'auto';
+    $('#simModelInUse').textContent = simCfg.modelInUse ? 'Model folosit acum: ' + simCfg.modelInUse : 'Modelul se alege la prima simulare (sau apasă „Testează cheia”).';
     const ru = simCfg.rules || {}; f.ruleNegru.value = ru.negru || ''; f.ruleBrunet.value = ru.brunet || ''; f.ruleBlond.value = ru.blond || ''; f.ruleRosu.value = ru.rosu || ''; f.geminiKey.value = '';
     f.geminiKey.placeholder = simCfg.keySet ? '🔒 salvată: ' + simCfg.keyHint : 'lipește aici cheia (începe cu AQ. sau AIza)';
     $('#simKeyHint').textContent = '';
@@ -658,7 +659,7 @@
   function simBody() {
     const f = $('#simForm');
     return { enabled: f.enabled.checked, onSite: f.onSite.checked, model: f.model.value, dailyLimit: f.dailyLimit.value, perClient: f.perClient.value, geminiKey: f.geminiKey.value,
-      autoColors: f.autoColors.checked, rules: { negru: f.ruleNegru.value, brunet: f.ruleBrunet.value, blond: f.ruleBlond.value, rosu: f.ruleRosu.value },
+      autoColors: f.autoColors.checked, retouch: f.retouch.checked, quality: f.quality.value, rules: { negru: f.ruleNegru.value, brunet: f.ruleBrunet.value, blond: f.ruleBlond.value, rosu: f.ruleRosu.value },
       colors: [0, 1, 2].map((i) => ({ name: $(`[data-cn="${i}"]`).value, description: $(`[data-cd="${i}"]`).value })) };
   }
   // the two limits save themselves as soon as they are changed (the Save button is far below)

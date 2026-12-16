@@ -1104,3 +1104,14 @@ a.credit:hover { transform: translateY(-2px); border-color: rgba(214,90,220,.7);
 .sim__hair { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; opacity: .9; }
 .sim__hair b { color: var(--gold-hi); font-weight: 600; }
 .sim__item--err div b { display: block; color: var(--gold-hi); margin-bottom: 6px; font-size: 13.5px; }
+/* simulator results: tick the pictures to save */
+.sim__item { position: relative; }
+.sim__pick { position: absolute; top: 8px; right: 8px; z-index: 2; cursor: pointer; }
+.sim__pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sim__pick span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(10,10,10,.6); border: 2px solid rgba(246,227,161,.9); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.sim__pick input:checked + span { background: var(--gold-grad); border-color: transparent; }
+.sim__pick input:checked + span::after { content: "✓"; color: #120d02; font: 800 16px/1 Manrope, sans-serif; }
+.sim__save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 6px; }
+.sim__save p { margin: 0; font-size: 14px; opacity: .85; }
+.sim__save .btn { flex: 1 1 240px; }
+
