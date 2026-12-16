@@ -102,4 +102,80 @@ async function pickImageModel(key) {
   return list[0] || '';
 }
 
-module.exports = { editHair, test, pickImageModel, cleanKey, GeminiError };
+// the newest text model this key may use (for looking at the hair before colouring): flash, stable before preview
+async function pickTextModel(key) {
+  key = cleanKey(key);
+  const res = await fetch(BASE.replace(/\/$/, '') + '?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw explain(d.error && d.error.message, res.status);
+  const list = (d.models || []).filter((x) => /gemini-\d/.test(x.name) && /flash/.test(x.name) && !/image|tts|audio|live|embed|vision|lite/i.test(x.name) && (x.supportedGenerationMethods || []).includes('generateContent'))
+    .map((x) => x.name.replace(/^models\//, ''));
+  const ver = (n) => Number((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]);
+  const score = (n) => ver(n) * 100 + (/preview|exp/.test(n) ? 0 : 10) + (/latest/.test(n) ? -5 : 0);
+  list.sort((a, b) => score(b) - score(a));
+  return list[0] || '';
+}
+
+// before colouring: what hair the client has now and 3 colours Florin can really reach from it, following his rules from the panel
+function analysisPrompt(rules) {
+  return [
+    'You are the assistant of Florin Roșca, a professional hair colourist (balayage and blonding specialist) in Bucharest, Romania.',
+    'Look carefully at the woman\'s hair in this photo. 1) Say what her hair is now: base colour and current colour (dark brown, light brown, black, blonde, red, copper, orange, burgundy, cherry, grey...), whether it looks dyed or bleached, and its rough condition.',
+    '2) Put it in exactly one category: "negru" (black or blue-black hair that looks DYED, e.g. box dye), "brunet" (natural brown or natural black hair), "blond" (blonde hair), "rosu" (red, copper, orange, burgundy or cherry hair), or "altul" (anything else).',
+    '3) Choose exactly 3 target hair colours for her, following Florin\'s rules for that category (written by him in Romanian):',
+    '- negru: ' + (rules.negru || 'fără balayage și fără șuvițe; culoare uniformă, cu rădăcina naturală ușor mai închisă decât lungimile'),
+    '- brunet: ' + (rules.brunet || 'nuanțe calde sau ciocolată'),
+    '- blond: ' + (rules.blond || 'nuanțe reci (alb perlat), bej sau calde'),
+    '- rosu: ' + (rules.rosu || 'blond bej, blond cald și, cu puțin noroc, silver'),
+    '- altul: the colours a professional colourist would realistically recommend.',
+    '4) Choose only colours that THIS hair can really reach in the salon, judging by what you see: dark hair, dyed hair, box dye and red/orange pigment are hard to lift, so do not choose results that need extreme lightening unless the rule says so and then mark them as a low chance. Order them from the most likely to the least likely. When the rule says no balayage or no highlights, every description must be an all-over, even, uniform colour with no highlights, no balayage and no ombré, only the natural root slightly darker than the lengths if the rule asks for it.',
+    'Answer ONLY with JSON in this exact shape: {"category":"negru|brunet|blond|rosu|altul","hair":"short Romanian description of her current hair, max 8 words","colors":[{"name":"short Romanian name of the colour for the client, max 4 words, with Romanian diacritics","description":"precise English description of the target hair colour for a photo-editing model: tone, warm or cool, placement (balayage, highlights or all-over), roots","chance":"mare|medie|mică"}]}'
+  ].join('\n');
+}
+function parseAnalysis(text) {
+  const t = String(text || '').replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+  const d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+  const colors = (Array.isArray(d.colors) ? d.colors : []).map((c) => ({
+    name: String(c.name || '').trim().slice(0, 40), description: String(c.description || '').trim().slice(0, 400),
+    chance: ['mare', 'medie', 'mică', 'mica'].includes(String(c.chance || '').toLowerCase()) ? String(c.chance).toLowerCase().replace('mica', 'mică') : ''
+  })).filter((c) => c.name && c.description).slice(0, 3);
+  if (!colors.length) throw new Error('no colours');
+  return { category: ['negru', 'brunet', 'blond', 'rosu', 'altul'].includes(d.category) ? d.category : 'altul', hair: String(d.hair || '').trim().slice(0, 80), colors };
+}
+async function analyzeHair(cfg, key, photoDataUrl, rules) {
+  key = cleanKey(key);
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photoDataUrl || '');
+  if (!key || !m) throw new GeminiError('Poza nu este validă.');
+  const ask = async (model, imageModel) => {
+    let res;
+    try {
+      res = await fetch(BASE + encodeURIComponent(model) + ':generateContent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ inline_data: { mime_type: m[1], data: m[2] } }, { text: analysisPrompt(rules || {}) }] }],
+          generationConfig: imageModel ? { responseModalities: ['TEXT'], temperature: 0.3 } : { responseMimeType: 'application/json', temperature: 0.3 }
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+    } catch (e) { throw new GeminiError('Nu mă pot conecta la Gemini.', 'net'); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw explain(d.error && d.error.message, res.status);
+    const parts = (((d.candidates || [])[0] || {}).content || {}).parts || [];
+    try { return { ...parseAnalysis(parts.map((x) => x.text || '').join('')), model }; }
+    catch (e) { throw new GeminiError('Gemini nu a răspuns cu culorile.', 'parse'); }
+  };
+  // the model that worked last time, else the newest text model the key may use, else the image model itself (it can also answer in text)
+  const tried = new Set();
+  const order = [cfg.analysisModel, async () => pickTextModel(key).catch(() => ''), cfg.model || 'gemini-2.5-flash-image'];
+  let last;
+  for (const o of order) {
+    const model = typeof o === 'function' ? await o() : o;
+    if (!model || tried.has(model)) continue;
+    tried.add(model);
+    try { return await ask(model, /image/.test(model)); }
+    catch (e) { last = e; if (!['model', 'parse', 'api'].includes(e.code)) throw e; }
+  }
+  throw last || new GeminiError('Nu am găsit un model pentru analiza părului.', 'model');
+}
+
+module.exports = { editHair, test, pickImageModel, pickTextModel, analyzeHair, cleanKey, GeminiError };

@@ -603,7 +603,8 @@
   loaders.simulator = async () => {
     simCfg = await api('admin/simulator');
     const f = $('#simForm');
-    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.perClient.value = simCfg.perClient || 2; f.geminiKey.value = '';
+    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.perClient.value = simCfg.perClient || 2; f.autoColors.checked = simCfg.autoColors !== false;
+    const ru = simCfg.rules || {}; f.ruleNegru.value = ru.negru || ''; f.ruleBrunet.value = ru.brunet || ''; f.ruleBlond.value = ru.blond || ''; f.ruleRosu.value = ru.rosu || ''; f.geminiKey.value = '';
     f.geminiKey.placeholder = simCfg.keySet ? '🔒 salvată: ' + simCfg.keyHint : 'lipește aici cheia (începe cu AQ. sau AIza)';
     $('#simKeyHint').textContent = '';
     $('#simKeyState').textContent = !simCfg.keySet ? 'Cheia Gemini nu este pusă încă.'
@@ -628,10 +629,10 @@
       $('#simRunsInfo').textContent = d.runs.length ? d.runs.length + (d.runs.length === 1 ? ' simulare' : ' simulări') + ' · se păstrează ' + d.days + ' de zile' : '';
       $('#simRunsGo').textContent = '📸 Simulări făcute' + (d.runs.length ? ' (' + d.runs.length + ')' : '');
       box.innerHTML = d.runs.length ? d.runs.map((r) => `<div class="simrun">
-        <div class="simrun__head"><b>${esc(new Date(r.at).toLocaleString('ro-RO', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }))}</b><button class="btn btn--sm" type="button" data-simdel="${esc(r.id)}">🗑 Șterge</button></div>${r.note ? `<p class="muted" style="margin:-4px 0 10px">${esc(r.note)}</p>` : ''}
+        <div class="simrun__head"><b>${esc(new Date(r.at).toLocaleString('ro-RO', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }))}</b><button class="btn btn--sm" type="button" data-simdel="${esc(r.id)}">🗑 Șterge</button></div>${r.note ? `<p class="muted" style="margin:-4px 0 10px">${esc(r.note)}</p>` : ''}${r.hair ? `<p class="muted" style="margin:-4px 0 10px">🔎 AI-ul a văzut: <b>${esc(r.hair)}</b> · ${esc({ negru: 'păr negru vopsit', brunet: 'păr brunet', blond: 'păr blond', rosu: 'păr roșu / vișiniu', altul: 'alt tip de păr' }[r.category] || '')} → a ales culorile de mai jos</p>` : r.auto === false && r.analysisError ? `<p class="muted" style="margin:-4px 0 10px">⚠️ Analiza părului nu a mers (${esc(r.analysisError)}); s-au folosit cele 3 culori fixe.</p>` : ''}
         <div class="simrun__ph">
           ${r.photo ? `<a href="${src(r, r.photo)}" target="_blank" rel="noopener"><img src="${src(r, r.photo)}" alt="" loading="lazy"><span>Poza clientei</span></a>` : ''}
-          ${r.variants.map((v) => v.file ? `<a href="${src(r, v.file)}" target="_blank" rel="noopener"><img src="${src(r, v.file)}" alt="" loading="lazy"><span>${esc(v.name)}</span></a>`
+          ${r.variants.map((v) => v.file ? `<a href="${src(r, v.file)}" target="_blank" rel="noopener"><img src="${src(r, v.file)}" alt="" loading="lazy"><span>${esc(v.name)}${v.chance ? ' · șanse ' + esc(v.chance) : ''}</span></a>`
             : `<div class="simrun__err"><div>Nu a ieșit${v.error ? ': ' + esc(v.error) : ''}</div><span>${esc(v.name)}</span></div>`).join('')}
         </div></div>`).join('') : '<p class="muted">Încă nu s-a făcut nicio simulare. După prima, o vezi aici.</p>';
     } catch (e) { box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
@@ -657,6 +658,7 @@
   function simBody() {
     const f = $('#simForm');
     return { enabled: f.enabled.checked, onSite: f.onSite.checked, model: f.model.value, dailyLimit: f.dailyLimit.value, perClient: f.perClient.value, geminiKey: f.geminiKey.value,
+      autoColors: f.autoColors.checked, rules: { negru: f.ruleNegru.value, brunet: f.ruleBrunet.value, blond: f.ruleBlond.value, rosu: f.ruleRosu.value },
       colors: [0, 1, 2].map((i) => ({ name: $(`[data-cn="${i}"]`).value, description: $(`[data-cd="${i}"]`).value })) };
   }
   $('#simForm').addEventListener('submit', async (e) => {

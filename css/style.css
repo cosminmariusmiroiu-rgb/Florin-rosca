@@ -1101,4 +1101,5 @@ a.credit:hover { transform: translateY(-2px); border-color: rgba(214,90,220,.7);
   .quickbar:has(.quickbar__sim:not([hidden])) a { font-size: 14px; padding: 0 6px; white-space: nowrap; }
   .quickbar:has(.quickbar__sim:not([hidden])) .quickbar__main { flex: 1.45; }
 }
-
+.sim__hair { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; opacity: .9; }
+.sim__hair b { color: var(--gold-hi); font-weight: 600; }

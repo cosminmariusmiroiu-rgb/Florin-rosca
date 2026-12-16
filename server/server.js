@@ -668,6 +668,13 @@ const SIM_DEFAULT = {
   accessCode: '',
   dailyLimit: 30,
   perClient: 2,           // simulations a day for each client (her phone / browser)
+  autoColors: true,       // the AI looks at the client's hair first and picks 3 colours it can reach, by Florin's rules below; else the 3 fixed colours
+  rules: {
+    negru: 'Păr negru vopsit: fără balayage și fără șuvițe (nu recomand). Culoare uniformă pe toată lungimea, cu rădăcina naturală ușor mai închisă decât lungimile.',
+    brunet: 'Nuanțe calde sau ciocolată.',
+    blond: 'Nuanțe reci (alb, alb perlat), bej sau calde.',
+    rosu: 'Blond bej, blond cald și, cu puțin noroc, silver.'
+  },
   colors: [
     { id: 'c1', name: 'Balayage bej perlat', description: 'Soft pearl beige balayage: light creamy beige and pearl blonde pieces, darker natural root melting into lighter mid-lengths and ends.' },
     { id: 'c2', name: 'Blond alb perlat', description: 'Icy white-pearl platinum blonde balayage with a soft natural shadow root, luminous pearly ends, cool tones only.' },
@@ -703,7 +710,7 @@ function simPrune() {
   for (const r of runs) if (!keep.includes(r)) simDelDir(r.id);
   store.write('simulator-runs', keep);
 }
-function simSaveRun(photo, results) {
+function simSaveRun(photo, results, extra) {
   const id = new Date().toISOString().replace(/\D/g, '').slice(0, 14) + '-' + crypto.randomBytes(4).toString('hex');
   const dir = path.join(SIM_DIR, id);
   fs.mkdirSync(dir, { recursive: true });
@@ -712,8 +719,8 @@ function simSaveRun(photo, results) {
     const f = name + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
     fs.writeFileSync(path.join(dir, f), Buffer.from(m[2], 'base64')); return f;
   };
-  const run = { id, at: new Date().toISOString(), photo: put('poza', photo),
-    variants: results.map((r, i) => ({ name: r.name, file: r.image ? put('v' + (i + 1), r.image) : '', error: r.image ? '' : String(r.error || '').slice(0, 300) })) };
+  const run = { id, at: new Date().toISOString(), photo: put('poza', photo), ...(extra || {}),
+    variants: results.map((r, i) => ({ name: r.name, chance: r.chance || '', description: r.description || '', file: r.image ? put('v' + (i + 1), r.image) : '', error: r.image ? '' : String(r.error || '').slice(0, 300) })) };
   const runs = store.read('simulator-runs', []); runs.push(run); store.write('simulator-runs', runs);
   simPrune();
   simPending.set(id, Date.now());
@@ -883,11 +890,19 @@ async function api(req, res, url) {
     if (!simLeft(sim, simQuota(), dev, who)) return send(res, 429, { error: `Ai atins limita de ${per} ${per === 1 ? 'simulare' : 'simulări'} pe azi. Poți încerca din nou mâine.`, left: 0, limit: 'client' }, cookie);
     if (simDay.list.length >= (sim.dailyLimit || 60)) return send(res, 429, { error: 'Limita de simulări pe azi a fost atinsă. Încearcă mâine.', limit: 'day' }, cookie);
     simCount(dev, who, 1); simDay.list.push(now);
-    const colors = sim.colors.slice(0, 3);
+    // first the AI looks at her hair and picks 3 colours it can reach (Florin's rules from the panel); if that does not work, the 3 fixed colours
+    let colors = sim.colors.slice(0, 3), analysis = null, analysisError = '';
+    if (sim.autoColors !== false) {
+      try {
+        analysis = await gemini.analyzeHair(sim, key, b.photo, { ...SIM_DEFAULT.rules, ...(sim.rules || {}) });
+        colors = analysis.colors.map((c, i) => ({ id: 'a' + (i + 1), name: c.name, description: c.description, chance: c.chance }));
+        if (analysis.model && analysis.model !== sim.analysisModel) { const s2 = simSettings(); s2.analysisModel = analysis.model; store.write('simulator', s2); }
+      } catch (e) { analysisError = String(e.message || e).slice(0, 300); console.error('simulator analysis:', analysisError); }
+    }
     if (!colors.length) return fail(res, 400, 'Nu sunt setate culori în panou.');
     const run = () => Promise.all(colors.map((c) => gemini.editHair(sim, key, b.photo, c)
-      .then((image) => ({ id: c.id, name: c.name, image }))
-      .catch((e) => ({ id: c.id, name: c.name, error: e.message, code: e.code || 'api' }))));
+      .then((image) => ({ id: c.id, name: c.name, chance: c.chance || '', description: c.description, image }))
+      .catch((e) => ({ id: c.id, name: c.name, chance: c.chance || '', description: c.description, error: e.message, code: e.code || 'api' }))));
     let results = await run();
     // the model written in the panel no longer exists at Google: take the newest image model the key can use, remember it, try once more
     if (results.every((r) => r.code === 'model')) {
@@ -904,7 +919,8 @@ async function api(req, res, url) {
     // kept for the salon: the client's photo and what the AI gave (also when this photo gave nothing, so Florin sees why)
     let runId = '';
     if (results.some((r) => r.image) || results.every((r) => r.code === 'photo')) {
-      try { runId = simSaveRun(b.photo, results); } catch (e) { console.error('simulator save:', e.message); }
+      const extra = analysis ? { auto: true, category: analysis.category, hair: analysis.hair } : { auto: false, ...(analysisError ? { analysisError } : {}) };
+      try { runId = simSaveRun(b.photo, results, extra); } catch (e) { console.error('simulator save:', e.message); }
     }
     if (!results.some((r) => r.image)) {
       if (results.every((r) => r.code === 'photo')) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.', left: simLeft(sim, simQuota(), dev, who) }, cookie);
@@ -912,7 +928,8 @@ async function api(req, res, url) {
       // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
       return send(res, 503, { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }, cookie);
     }
-    return send(res, 200, { run: runId, left: simLeft(sim, simQuota(), dev, who), perClient: per, results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) }, cookie);
+    return send(res, 200, { run: runId, left: simLeft(sim, simQuota(), dev, who), perClient: per, hair: analysis ? analysis.hair : '',
+      results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) }, cookie);
   }
   // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
   if (p === '/api/simulator/keep' && m === 'POST') {
@@ -1451,6 +1468,8 @@ async function api(req, res, url) {
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
     sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 30)));
     if (b.perClient !== undefined) sim.perClient = Math.max(1, Math.min(20, Math.round(num(b.perClient) || 2)));
+    if (b.autoColors !== undefined) sim.autoColors = !!b.autoColors;
+    if (b.rules && typeof b.rules === 'object') sim.rules = { negru: str(b.rules.negru, 400), brunet: str(b.rules.brunet, 400), blond: str(b.rules.blond, 400), rosu: str(b.rules.rosu, 400) };
     if (Array.isArray(b.colors)) {
       sim.colors = b.colors.slice(0, 3).map((c, i) => ({ id: 'c' + (i + 1), name: str(c.name, 60), description: str(c.description, 400) })).filter((c) => c.name);
     }
