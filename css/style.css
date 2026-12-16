@@ -1103,3 +1103,4 @@ a.credit:hover { transform: translateY(-2px); border-color: rgba(214,90,220,.7);
 }
 .sim__hair { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; opacity: .9; }
 .sim__hair b { color: var(--gold-hi); font-weight: 600; }
+.sim__item--err div b { display: block; color: var(--gold-hi); margin-bottom: 6px; font-size: 13.5px; }

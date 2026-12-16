@@ -710,6 +710,14 @@ function simPrune() {
   for (const r of runs) if (!keep.includes(r)) simDelDir(r.id);
   store.write('simulator-runs', keep);
 }
+// why a variant did not come out, told to the client in plain words (the panel keeps Google's exact reason)
+function simWhy(r) {
+  const n = r.tries > 1 ? ' (am încercat de ' + r.tries + ' ori)' : '';
+  if (r.code === 'safety') return 'Google nu a acceptat poza din motive de siguranță' + n + '. Se întâmplă când în poză sunt mai multe persoane, când persoana pare minoră sau seamănă cu cineva cunoscut. Încearcă o poză doar cu tine, cu fața și părul la vedere.';
+  if (r.code === 'photo') return 'AI-ul nu a reușit să coloreze părul din această poză' + n + '. Încearcă o poză cu lumină bună, cu părul desfăcut și bine vizibil.';
+  if (r.code === 'quota' || r.code === 'net') return 'Serviciul AI a fost aglomerat chiar atunci' + n + '. Încearcă din nou peste un minut.';
+  return 'Varianta nu a ieșit de data aceasta' + n + '.';
+}
 function simSaveRun(photo, results, extra) {
   const id = new Date().toISOString().replace(/\D/g, '').slice(0, 14) + '-' + crypto.randomBytes(4).toString('hex');
   const dir = path.join(SIM_DIR, id);
@@ -720,7 +728,7 @@ function simSaveRun(photo, results, extra) {
     fs.writeFileSync(path.join(dir, f), Buffer.from(m[2], 'base64')); return f;
   };
   const run = { id, at: new Date().toISOString(), photo: put('poza', photo), ...(extra || {}),
-    variants: results.map((r, i) => ({ name: r.name, chance: r.chance || '', description: r.description || '', file: r.image ? put('v' + (i + 1), r.image) : '', error: r.image ? '' : String(r.error || '').slice(0, 300) })) };
+    variants: results.map((r, i) => ({ name: r.name, chance: r.chance || '', description: r.description || '', tries: r.tries || 1, file: r.image ? put('v' + (i + 1), r.image) : '', error: r.image ? '' : String(r.error || '').slice(0, 400) })) };
   const runs = store.read('simulator-runs', []); runs.push(run); store.write('simulator-runs', runs);
   simPrune();
   simPending.set(id, Date.now());
@@ -900,9 +908,25 @@ async function api(req, res, url) {
       } catch (e) { analysisError = String(e.message || e).slice(0, 300); console.error('simulator analysis:', analysisError); }
     }
     if (!colors.length) return fail(res, 400, 'Nu sunt setate culori în panou.');
-    const run = () => Promise.all(colors.map((c) => gemini.editHair(sim, key, b.photo, c)
-      .then((image) => ({ id: c.id, name: c.name, chance: c.chance || '', description: c.description, image }))
-      .catch((e) => ({ id: c.id, name: c.name, chance: c.chance || '', description: c.description, error: e.message, code: e.code || 'api' }))));
+    // each colour gets up to 3 tries (Gemini sometimes sends no picture); stops early for key / payment / model problems and after about 75 s
+    const started = Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const one = async (c) => {
+      const base = { id: c.id, name: c.name, chance: c.chance || '', description: c.description };
+      let last, tries = 0;
+      for (let i = 0; i < 3; i++) {
+        if (i && Date.now() - started > 75e3) break;
+        tries++;
+        try { return { ...base, tries, image: await gemini.editHair(sim, key, b.photo, c, i) }; }
+        catch (e) {
+          last = e;
+          if (['key', 'billing', 'model'].includes(e.code)) break;
+          if (e.code === 'safety' && i >= 1) break;          // blocked twice for safety: a third try will not change it
+          if (e.code === 'quota' || e.code === 'net') await wait(2500);
+        }
+      }
+      return { ...base, tries, error: last ? last.message : 'eroare', code: (last && last.code) || 'api' };
+    };
+    const run = () => Promise.all(colors.map(one));
     let results = await run();
     // the model written in the panel no longer exists at Google: take the newest image model the key can use, remember it, try once more
     if (results.every((r) => r.code === 'model')) {
@@ -918,18 +942,19 @@ async function api(req, res, url) {
     store.write('simulator-log', log.slice(-500));
     // kept for the salon: the client's photo and what the AI gave (also when this photo gave nothing, so Florin sees why)
     let runId = '';
-    if (results.some((r) => r.image) || results.every((r) => r.code === 'photo')) {
+    const photoFault = (r) => r.code === 'photo' || r.code === 'safety';
+    if (results.some((r) => r.image) || results.every(photoFault)) {
       const extra = analysis ? { auto: true, category: analysis.category, hair: analysis.hair } : { auto: false, ...(analysisError ? { analysisError } : {}) };
       try { runId = simSaveRun(b.photo, results, extra); } catch (e) { console.error('simulator save:', e.message); }
     }
     if (!results.some((r) => r.image)) {
-      if (results.every((r) => r.code === 'photo')) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.', left: simLeft(sim, simQuota(), dev, who) }, cookie);
+      if (results.every(photoFault)) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. ' + simWhy(results[0]), left: simLeft(sim, simQuota(), dev, who) }, cookie);
       simCount(dev, who, -1); simDay.list.pop();   // not the visitor's fault: the attempt does not count
       // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
       return send(res, 503, { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }, cookie);
     }
     return send(res, 200, { run: runId, left: simLeft(sim, simQuota(), dev, who), perClient: per, hair: analysis ? analysis.hair : '',
-      results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) }, cookie);
+      results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: simWhy(r) })) }, cookie);
   }
   // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
   if (p === '/api/simulator/keep' && m === 'POST') {

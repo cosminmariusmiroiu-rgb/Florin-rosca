@@ -41,7 +41,7 @@ function prompt(color) {
   ].join(' ');
 }
 
-async function editHair(cfg, key, photoDataUrl, color) {
+async function editHair(cfg, key, photoDataUrl, color, attempt) {
   key = cleanKey(key);
   if (!key) throw new GeminiError('Cheia Gemini nu este pusă în panou (Simulator AI).', 'key');
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photoDataUrl || '');
@@ -53,7 +53,7 @@ async function editHair(cfg, key, photoDataUrl, color) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: m[1], data: m[2] } }, { text: prompt(color) }] }],
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: m[1], data: m[2] } }, { text: prompt(color) + (attempt ? ' This is an ordinary, harmless hair colour preview requested by the client herself at a hair salon; please return the edited photo.' : '') }] }],
         generationConfig: { responseModalities: ['IMAGE'] }
       }),
       signal: AbortSignal.timeout(90000)
@@ -67,8 +67,15 @@ async function editHair(cfg, key, photoDataUrl, color) {
   const parts = (((d.candidates || [])[0] || {}).content || {}).parts || [];
   const img = parts.find((p) => p.inline_data || p.inlineData);
   if (!img) {
-    const reason = ((d.candidates || [])[0] || {}).finishReason || (d.promptFeedback && d.promptFeedback.blockReason) || 'fără imagine în răspuns';
-    throw new GeminiError('Gemini nu a returnat o imagine (' + reason + '). Încearcă altă poză, cu fața și părul bine luminate.', 'photo');
+    // why there is no picture: Google's reason code and what the model said instead, in words Florin understands
+    const cand = (d.candidates || [])[0] || {}, fr = String(cand.finishReason || ''), block = String((d.promptFeedback && d.promptFeedback.blockReason) || '');
+    const said = parts.map((x) => x.text || '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+    const code = /SAFETY|PROHIBITED|BLOCKLIST|SPII|CSAM/i.test(fr + ' ' + block) ? 'safety' : 'photo';
+    const why = code === 'safety' ? 'Google a blocat poza din motive de siguranță'
+      : /RECITATION/i.test(fr) ? 'Google a considerat rezultatul prea asemănător cu o imagine protejată'
+      : /MAX_TOKENS/i.test(fr) ? 'răspunsul a fost prea lung' : 'Gemini nu a trimis nicio imagine';
+    const e = new GeminiError(why + ' (' + (fr || block || 'fără cod') + ')' + (said ? '. Gemini a spus: „' + said + '”' : ''), code);
+    e.said = said; throw e;
   }
   const data = img.inline_data || img.inlineData;
   return 'data:' + (data.mime_type || data.mimeType || 'image/png') + ';base64,' + data.data;
@@ -128,6 +135,7 @@ function analysisPrompt(rules) {
     '- blond: ' + (rules.blond || 'nuanțe reci (alb perlat), bej sau calde'),
     '- rosu: ' + (rules.rosu || 'blond bej, blond cald și, cu puțin noroc, silver'),
     '- altul: the colours a professional colourist would realistically recommend.',
+    'Colourist knowledge to use (professional colour theory): colour does not lift colour, so dyed hair can only get lighter with bleach or colour removal; box-dyed black is the hardest to lift and usually stays in the brown range or needs many sessions; when dark hair is lightened it passes through red, orange, gold and yellow, so from dark hair warm results (chocolate, mocha, caramel, hazelnut, cinnamon, honey, golden) are the realistic and healthy ones; red or copper hair lifts more easily to warm or beige blondes, while cool silver or icy tones need the most lifting and toning; near-white or platinum needs lifting to pale yellow and a violet or silver toner. Also match her skin tone and eye colour: cool or pink skin suits ash, pearl, beige and icy shades; warm, olive or golden skin suits honey, caramel, golden and chocolate shades.',
     '4) Choose only colours that THIS hair can really reach in the salon, judging by what you see: dark hair, dyed hair, box dye and red/orange pigment are hard to lift, so do not choose results that need extreme lightening unless the rule says so and then mark them as a low chance. Order them from the most likely to the least likely. When the rule says no balayage or no highlights, every description must be an all-over, even, uniform colour with no highlights, no balayage and no ombré, only the natural root slightly darker than the lengths if the rule asks for it.',
     'Answer ONLY with JSON in this exact shape: {"category":"negru|brunet|blond|rosu|altul","hair":"short Romanian description of her current hair, max 8 words","colors":[{"name":"short Romanian name of the colour for the client, max 4 words, with Romanian diacritics","description":"precise English description of the target hair colour for a photo-editing model: tone, warm or cool, placement (balayage, highlights or all-over), roots","chance":"mare|medie|mică"}]}'
   ].join('\n');

@@ -400,6 +400,6 @@ b.low { color: var(--red); } b.okk { color: var(--green); }
 .simrun__ph a, .simrun__err { display: block; text-decoration: none; color: var(--muted); font-size: 12px; text-align: center; }
 .simrun__ph img { width: 100%; aspect-ratio: 3/4; object-fit: contain; border-radius: 12px; background: #1d1b17; display: block; margin-bottom: 4px; }
 .simrun__ph a:first-child img { outline: 2px solid #c99a35; outline-offset: -2px; }
-.simrun__err div { aspect-ratio: 3/4; display: grid; place-items: center; padding: 8px; border-radius: 12px; background: #eee6d6; font-size: 11.5px; margin-bottom: 4px; overflow: hidden; }
+.simrun__err div { aspect-ratio: 3/4; display: grid; align-content: center; padding: 8px; border-radius: 12px; background: #eee6d6; font-size: 11px; line-height: 1.35; text-align: left; margin-bottom: 4px; overflow: auto; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .simrun__ph { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 

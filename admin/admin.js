@@ -633,7 +633,7 @@
         <div class="simrun__ph">
           ${r.photo ? `<a href="${src(r, r.photo)}" target="_blank" rel="noopener"><img src="${src(r, r.photo)}" alt="" loading="lazy"><span>Poza clientei</span></a>` : ''}
           ${r.variants.map((v) => v.file ? `<a href="${src(r, v.file)}" target="_blank" rel="noopener"><img src="${src(r, v.file)}" alt="" loading="lazy"><span>${esc(v.name)}${v.chance ? ' · șanse ' + esc(v.chance) : ''}</span></a>`
-            : `<div class="simrun__err"><div>Nu a ieșit${v.error ? ': ' + esc(v.error) : ''}</div><span>${esc(v.name)}</span></div>`).join('')}
+            : `<div class="simrun__err"><div>Nu a ieșit${v.tries > 1 ? ' după ' + v.tries + ' încercări' : ''}${v.error ? ': ' + esc(v.error) : ''}</div><span>${esc(v.name)}</span></div>`).join('')}
         </div></div>`).join('') : '<p class="muted">Încă nu s-a făcut nicio simulare. După prima, o vezi aici.</p>';
     } catch (e) { box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
   }
