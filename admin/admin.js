@@ -661,6 +661,14 @@
       autoColors: f.autoColors.checked, rules: { negru: f.ruleNegru.value, brunet: f.ruleBrunet.value, blond: f.ruleBlond.value, rosu: f.ruleRosu.value },
       colors: [0, 1, 2].map((i) => ({ name: $(`[data-cn="${i}"]`).value, description: $(`[data-cd="${i}"]`).value })) };
   }
+  // the two limits save themselves as soon as they are changed (the Save button is far below)
+  ['perClient', 'dailyLimit'].forEach((n) => $('#simForm')[n].addEventListener('change', async () => {
+    try {
+      const r = await api('admin/simulator', { method: 'PUT', body: simBody() }), f = $('#simForm');
+      f.perClient.value = r.perClient; f.dailyLimit.value = r.dailyLimit;   // what was really saved
+      toast(n === 'perClient' ? '✅ Salvat: fiecare clientă poate face ' + r.perClient + ' simulări pe zi.' : '✅ Salvat: limita totală este ' + r.dailyLimit + ' simulări pe zi.');
+    } catch (x) { toast('Nu s-a salvat: ' + x.message); }
+  }));
   $('#simForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try { await busy($('button[type=submit]', e.target), () => api('admin/simulator', { method: 'PUT', body: simBody() })); note($('#simMsg'), 'Simulatorul a fost salvat.', true); loaders.simulator(); }

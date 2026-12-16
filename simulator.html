@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612162035">
+  <link rel="stylesheet" href="css/style.css?v=202612162040">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -93,9 +93,14 @@
     // how many simulations this client still has today (each client may make a few a day)
     var per = 2;
     var plural = function (n) { return n === 1 ? '1 simulare' : n + ' simulări'; };
+    var boss = false;
     function showLeft(left) {
       if (left == null) return;
       var box = $('#simLeft'), res = $('#simLeftRes');
+      if (boss) {
+        box.textContent = '🔓 Ești autentificat în panoul salonului: poți face oricâte simulări (clientele au ' + plural(per) + ' pe zi).';
+        box.classList.remove('is-out'); $('#simGo').disabled = false; res.hidden = true; $('#simAgain').style.display = ''; return;
+      }
       if (left <= 0) {
         var txt = '⏳ Ai atins limita de ' + plural(per) + ' pe azi. Poți încerca din nou mâine.';
         box.textContent = txt; box.classList.add('is-out'); $('#simGo').disabled = true;
@@ -106,10 +111,16 @@
         res.textContent = 'Azi mai poți face ' + plural(left) + '.'; res.hidden = false; $('#simAgain').style.display = '';
       }
     }
-    fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; return; }
-      per = d.perClient || per; showLeft(d.left); $('#simLeftRes').hidden = true;
-    }).catch(function () { $('#simErr').textContent = 'Simulatorul funcționează doar pe site-ul salonului.'; $('#simGo').disabled = true; });
+    function info(first) {
+      fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; return; }
+        per = d.perClient || per; boss = !!d.admin;
+        showLeft(d.left); $('#simLeftRes').hidden = true;
+      }).catch(function () { if (first) { $('#simErr').textContent = 'Simulatorul funcționează doar pe site-ul salonului.'; $('#simGo').disabled = true; } });
+    }
+    info(true);
+    // back on the page (the salon may have changed the limit meanwhile): read it again
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && $('#simRes').hidden && $('#simWait').hidden) info(false); });
 
     function shrink(file) {
       return new Promise(function (res, rej) {
@@ -149,7 +160,7 @@
           $('#simRes').scrollIntoView({ behavior: 'smooth' });
           if (d.run) keepSmall(d.run, d.results);
           $('#simHair').hidden = !d.hair; if (d.hair) $('#simHair').innerHTML = '🔎 Cum a văzut AI-ul părul tău: <b>' + esc(d.hair) + '</b>. Culorile de mai jos sunt alese pentru el, de la cea mai sigură la cea mai greu de obținut.';
-          per = d.perClient || per; showLeft(d.left);
+          per = d.perClient || per; boss = !!d.admin; showLeft(d.left);
         })
         .catch(function (x) {
           $('#simWait').hidden = true; $('#simForm').hidden = false;

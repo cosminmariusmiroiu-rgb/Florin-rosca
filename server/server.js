@@ -883,7 +883,7 @@ async function api(req, res, url) {
   if (p === '/api/simulator/info' && m === 'GET') {
     const sim = simSettings(), dev = simDevice(req) || crypto.randomBytes(16).toString('hex');
     return send(res, 200, { enabled: !!(sim.enabled && store.secrets().geminiKey), onSite: !!(sim.enabled && sim.onSite && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })),
-      perClient: Math.max(1, Number(sim.perClient) || 2), left: simLeft(sim, simQuota(), dev, ip(req)) }, { 'Set-Cookie': simCookie(req, dev) });
+      perClient: Math.max(1, Number(sim.perClient) || 2), left: simLeft(sim, simQuota(), dev, ip(req)), admin: auth.isAdmin(req) }, { 'Set-Cookie': simCookie(req, dev) });
   }
   if (p === '/api/simulator' && m === 'POST') {
     const sim = simSettings(), key = store.secrets().geminiKey;
@@ -895,9 +895,11 @@ async function api(req, res, url) {
     const now = Date.now(), who = ip(req), dev = simDevice(req) || crypto.randomBytes(16).toString('hex'), per = Math.max(1, Number(sim.perClient) || 2);
     const cookie = { 'Set-Cookie': simCookie(req, dev) };
     simDay.list = simDay.list.filter((t) => now - t < 864e5);
-    if (!simLeft(sim, simQuota(), dev, who)) return send(res, 429, { error: `Ai atins limita de ${per} ${per === 1 ? 'simulare' : 'simulări'} pe azi. Poți încerca din nou mâine.`, left: 0, limit: 'client' }, cookie);
+    const boss = auth.isAdmin(req);   // Florin, logged in to the panel on this phone: no per-client limit, so he can test
+    if (!boss && !simLeft(sim, simQuota(), dev, who)) return send(res, 429, { error: `Ai atins limita de ${per} ${per === 1 ? 'simulare' : 'simulări'} pe azi. Poți încerca din nou mâine.`, left: 0, limit: 'client' }, cookie);
     if (simDay.list.length >= (sim.dailyLimit || 60)) return send(res, 429, { error: 'Limita de simulări pe azi a fost atinsă. Încearcă mâine.', limit: 'day' }, cookie);
-    simCount(dev, who, 1); simDay.list.push(now);
+    if (!boss) simCount(dev, who, 1);
+    simDay.list.push(now);
     // first the AI looks at her hair and picks 3 colours it can reach (Florin's rules from the panel); if that does not work, the 3 fixed colours
     let colors = sim.colors.slice(0, 3), analysis = null, analysisError = '';
     if (sim.autoColors !== false) {
@@ -948,12 +950,13 @@ async function api(req, res, url) {
       try { runId = simSaveRun(b.photo, results, extra); } catch (e) { console.error('simulator save:', e.message); }
     }
     if (!results.some((r) => r.image)) {
-      if (results.every(photoFault)) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. ' + simWhy(results[0]), left: simLeft(sim, simQuota(), dev, who) }, cookie);
-      simCount(dev, who, -1); simDay.list.pop();   // not the visitor's fault: the attempt does not count
+      if (results.every(photoFault)) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. ' + simWhy(results[0]), left: boss ? 99 : simLeft(sim, simQuota(), dev, who), admin: boss }, cookie);
+      if (!boss) simCount(dev, who, -1);
+      simDay.list.pop();   // not the visitor's fault: the attempt does not count
       // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
       return send(res, 503, { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }, cookie);
     }
-    return send(res, 200, { run: runId, left: simLeft(sim, simQuota(), dev, who), perClient: per, hair: analysis ? analysis.hair : '',
+    return send(res, 200, { run: runId, left: boss ? 99 : simLeft(sim, simQuota(), dev, who), admin: boss, perClient: per, hair: analysis ? analysis.hair : '',
       results: results.map((r) => (r.image ? { id: r.id, name: r.name, chance: r.chance, image: r.image } : { id: r.id, name: r.name, error: simWhy(r) })) }, cookie);
   }
   // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
@@ -1492,7 +1495,7 @@ async function api(req, res, url) {
     sim.model = str(b.model, 80) || SIM_DEFAULT.model;
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
     sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 30)));
-    if (b.perClient !== undefined) sim.perClient = Math.max(1, Math.min(20, Math.round(num(b.perClient) || 2)));
+    if (b.perClient !== undefined) sim.perClient = Math.max(1, Math.min(100, Math.round(num(b.perClient) || 2)));
     if (b.autoColors !== undefined) sim.autoColors = !!b.autoColors;
     if (b.rules && typeof b.rules === 'object') sim.rules = { negru: str(b.rules.negru, 400), brunet: str(b.rules.brunet, 400), blond: str(b.rules.blond, 400), rosu: str(b.rules.rosu, 400) };
     if (Array.isArray(b.colors)) {
