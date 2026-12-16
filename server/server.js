@@ -666,7 +666,7 @@ const SIM_DEFAULT = {
   enabled: false,
   model: 'gemini-2.5-flash-image',
   accessCode: '',
-  dailyLimit: 60,
+  dailyLimit: 30,
   colors: [
     { id: 'c1', name: 'Balayage bej perlat', description: 'Soft pearl beige balayage: light creamy beige and pearl blonde pieces, darker natural root melting into lighter mid-lengths and ends.' },
     { id: 'c2', name: 'Blond alb perlat', description: 'Icy white-pearl platinum blonde balayage with a soft natural shadow root, luminous pearly ends, cool tones only.' },
@@ -678,6 +678,7 @@ function simSettings() {
   const s = store.read('simulator', {});
   const out = { ...SIM_DEFAULT, ...s };
   if (!out.accessCode) { out.accessCode = crypto.randomBytes(3).toString('hex').toUpperCase(); store.write('simulator', out); }
+  if (!out.limit30) { out.dailyLimit = 30; out.limit30 = true; store.write('simulator', out); }   // asked by the salon: at most 30 simulations a day (once; the panel can change it later)
   return out;
 }
 
@@ -817,9 +818,17 @@ async function api(req, res, url) {
     simHits.get(who).push(now); simDay.list.push(now);
     const colors = sim.colors.slice(0, 3);
     if (!colors.length) return fail(res, 400, 'Nu sunt setate culori în panou.');
-    const results = await Promise.all(colors.map((c) => gemini.editHair(sim, key, b.photo, c)
+    const run = () => Promise.all(colors.map((c) => gemini.editHair(sim, key, b.photo, c)
       .then((image) => ({ id: c.id, name: c.name, image }))
       .catch((e) => ({ id: c.id, name: c.name, error: e.message, code: e.code || 'api' }))));
+    let results = await run();
+    // the model written in the panel no longer exists at Google: take the newest image model the key can use, remember it, try once more
+    if (results.every((r) => r.code === 'model')) {
+      try {
+        const next = await gemini.pickImageModel(key);
+        if (next && next !== sim.model) { const s2 = simSettings(); s2.model = next; store.write('simulator', s2); sim.model = next; results = await run(); }
+      } catch (e) { console.error('simulator model:', e.message); }
+    }
     const bad = results.find((r) => r.error);
     const log = store.read('simulator-log', []);
     // the reason of a failure is kept for the panel (the salon has to see it); the client never sees Google's messages
@@ -828,7 +837,8 @@ async function api(req, res, url) {
     if (!results.some((r) => r.image)) {
       if (results.every((r) => r.code === 'photo')) return fail(res, 422, 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.');
       simHits.get(who).pop(); simDay.list.pop();   // not the visitor's fault: the attempt does not count
-      return fail(res, 503, 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.');
+      // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
+      return send(res, 503, JSON.stringify({ error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }), { 'Content-Type': 'application/json; charset=utf-8' });
     }
     return ok(res, { results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) });   // the photo is processed and not kept on the server
   }
@@ -1346,12 +1356,12 @@ async function api(req, res, url) {
     sim.onSite = !!b.onSite;
     sim.model = str(b.model, 80) || SIM_DEFAULT.model;
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
-    sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 60)));
+    sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 30)));
     if (Array.isArray(b.colors)) {
       sim.colors = b.colors.slice(0, 3).map((c, i) => ({ id: 'c' + (i + 1), name: str(c.name, 60), description: str(c.description, 400) })).filter((c) => c.name);
     }
     store.write('simulator', sim);
-    if (typeof b.geminiKey === 'string' && b.geminiKey.trim()) { const sec = store.secrets(); sec.geminiKey = b.geminiKey.trim().slice(0, 200); store.saveSecrets(sec); }
+    if (typeof b.geminiKey === 'string' && gemini.cleanKey(b.geminiKey)) { const sec = store.secrets(); sec.geminiKey = gemini.cleanKey(b.geminiKey).slice(0, 200); store.saveSecrets(sec); }
     return ok(res, { ...sim, keySet: !!store.secrets().geminiKey });
   }
   if (p === '/api/admin/simulator/test' && m === 'POST') {

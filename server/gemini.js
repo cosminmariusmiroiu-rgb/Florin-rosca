@@ -3,6 +3,8 @@
 // Cheia API se ia din Google AI Studio (aistudio.google.com → Get API key) și se pune în panou.
 const BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/models/'; // GEMINI_BASE: doar pentru teste
 
+const cleanKey = (k) => String(k || '').replace(/[^A-Za-z0-9_-]/g, '');
+
 class GeminiError extends Error { constructor(msg, code) { super(msg); this.code = code || 'api'; } }
 // what Google's answer means for the salon (shown in the panel); the client only gets a neutral message.
 // code: billing = image generation is not allowed on the free plan · quota = too many requests · key = key refused · photo = this photo gave no image
@@ -27,7 +29,8 @@ function prompt(color) {
 }
 
 async function editHair(cfg, key, photoDataUrl, color) {
-  if (!key) throw new GeminiError('Cheia Gemini nu este pusă în panou (Simulator AI).');
+  key = cleanKey(key);
+  if (!key) throw new GeminiError('Cheia Gemini nu este pusă în panou (Simulator AI).', 'key');
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photoDataUrl || '');
   if (!m) throw new GeminiError('Poza nu este validă.');
   const model = cfg.model || 'gemini-2.5-flash-image';
@@ -43,7 +46,7 @@ async function editHair(cfg, key, photoDataUrl, color) {
       signal: AbortSignal.timeout(90000)
     });
   } catch (e) {
-    throw new GeminiError('Nu mă pot conecta la Gemini (' + (e.name === 'TimeoutError' ? 'timpul a expirat' : 'rețea indisponibilă') + ').', 'net');
+    throw new GeminiError('Nu mă pot conecta la Gemini (' + (e.name === 'TimeoutError' ? 'timpul a expirat' : (e.message || 'rețea indisponibilă')) + ').', 'net');
   }
   let d = {};
   try { d = await res.json(); } catch (e) {}
@@ -60,7 +63,8 @@ async function editHair(cfg, key, photoDataUrl, color) {
 
 // small key check without generating an image
 async function test(key, model) {
-  if (!key) throw new GeminiError('Pune întâi cheia Gemini.');
+  key = cleanKey(key);
+  if (!key) throw new GeminiError('Pune întâi cheia Gemini.', 'key');
   let res;
   try {
     res = await fetch(BASE + encodeURIComponent(model || 'gemini-2.5-flash-image'), { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
@@ -71,4 +75,18 @@ async function test(key, model) {
   return d.displayName || d.name || model;
 }
 
-module.exports = { editHair, test, GeminiError };
+// when the model set in the panel is gone at Google: the newest image model this key may use (flash before pro, stable before preview)
+async function pickImageModel(key) {
+  key = cleanKey(key);
+  const res = await fetch(BASE.replace(/\/$/, '') + '?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw explain(d.error && d.error.message, res.status);
+  const list = (d.models || []).filter((x) => /image/i.test(x.name) && !/imagen|embed/i.test(x.name) && (x.supportedGenerationMethods || []).includes('generateContent'))
+    .map((x) => x.name.replace(/^models\//, ''));
+  const ver = (n) => Number((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]);
+  const score = (n) => ver(n) * 100 + (/flash/.test(n) ? 20 : 0) + (/preview|exp/.test(n) ? 0 : 10);
+  list.sort((a, b) => score(b) - score(a));
+  return list[0] || '';
+}
+
+module.exports = { editHair, test, pickImageModel, cleanKey, GeminiError };
