@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612161935">
+  <link rel="stylesheet" href="css/style.css?v=202612161940">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -28,22 +28,24 @@
       <p class="sim__acc">ℹ️ Pozele rezultate sunt o <b>simulare</b>, cu o potrivire de aproximativ <b>50–70%</b> față de rezultatul real.</p>
     </section>
 
-    <section class="simdemo" aria-label="Exemplu: înainte și după simulare">
-      <div class="simdemo__box" id="demoBox">
-        <img class="simdemo__img" src="assets/img/sim-demo-before.webp" alt="Înainte: păr portocaliu, decolorat neuniform" width="1088" height="960">
-        <div class="simdemo__after">
-          <img class="simdemo__img is-on" src="assets/img/sim-demo-1.webp" alt="Simulare: Balayage bej perlat" width="1088" height="960" data-name="Balayage bej perlat">
-          <img class="simdemo__img" src="assets/img/sim-demo-2.webp" alt="Simulare: Blond alb perlat" width="1088" height="960" data-name="Blond alb perlat" loading="lazy">
-          <img class="simdemo__img" src="assets/img/sim-demo-3.webp" alt="Simulare: Balayage caramel-miere" width="1088" height="960" data-name="Balayage caramel-miere" loading="lazy">
-        </div>
-        <div class="simdemo__line" aria-hidden="true"><span></span></div>
-        <span class="simdemo__tag simdemo__tag--l">Înainte</span>
-        <span class="simdemo__tag simdemo__tag--r" id="demoName">Balayage bej perlat</span>
-      </div>
-      <p class="simdemo__cap">Exemplu făcut cu acest simulator: o singură poză, 3 variante de culoare. Trage de linie ca să compari.</p>
-    </section>
-
     <form class="sim__card" id="simForm" novalidate>
+
+      <div class="simdemo" aria-label="Exemplu: înainte și după simulare">
+        <div class="simdemo__box" id="demoBox">
+          <img class="simdemo__img" src="assets/img/sim-demo-before.webp" alt="Înainte: păr portocaliu, decolorat neuniform" width="1088" height="960">
+          <div class="simdemo__after">
+            <img class="simdemo__img is-on" src="assets/img/sim-demo-1.webp" alt="Simulare: Balayage bej perlat" width="1088" height="960" data-name="Balayage bej perlat">
+            <img class="simdemo__img" src="assets/img/sim-demo-2.webp" alt="Simulare: Blond alb perlat" width="1088" height="960" data-name="Blond alb perlat" loading="lazy">
+            <img class="simdemo__img" src="assets/img/sim-demo-3.webp" alt="Simulare: Balayage caramel-miere" width="1088" height="960" data-name="Balayage caramel-miere" loading="lazy">
+          </div>
+          <div class="simdemo__line" aria-hidden="true"><span></span></div>
+        </div>
+        <div class="simdemo__txt">
+          <b>Cum funcționează</b>
+          <p>Încarci o poză, iar AI-ul îți arată părul în 3 culori, cu aceeași față și tunsoare.</p>
+          <small>Exemplu: înainte → <span id="demoName">Balayage bej perlat</span></small>
+        </div>
+      </div>
 
       <label class="sim__photo" id="photoBox">
         <input type="file" accept="image/*" capture="user" id="simPhoto">
