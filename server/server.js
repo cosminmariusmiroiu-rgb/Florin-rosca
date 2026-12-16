@@ -1343,11 +1343,13 @@ async function api(req, res, url) {
       mailPassSet: !!sec.mailPass, mailReady: mailer.configured(s.mail, sec.mailPass), siteUrl: siteOrigin(req) };
   };
   // AI hair simulator (admin)
+  // which key is saved, shortened (start…end and length), so Florin can check it is the whole key from AI Studio
+  const simKeyInfo = () => { const k = store.secrets().geminiKey || ''; return { keySet: !!k, keyHint: k ? k.slice(0, 4) + '…' + k.slice(-4) : '', keyLen: k.length, keyLooksOk: /^AIza[A-Za-z0-9_-]{35}$/.test(k) }; };
   if (p === '/api/admin/simulator' && m === 'GET') {
     const sim = simSettings(), log = store.read('simulator-log', []);
     const today = new Date().toISOString().slice(0, 10);
     const made = log.filter((x) => x.ok > 0), last = log[log.length - 1];
-    return ok(res, { ...sim, keySet: !!store.secrets().geminiKey, today: made.filter((x) => x.at.slice(0, 10) === today).length, total: made.length,
+    return ok(res, { ...sim, ...simKeyInfo(), today: made.filter((x) => x.at.slice(0, 10) === today).length, total: made.length,
       lastError: last && last.err && !last.ok ? { at: last.at, text: last.err, code: last.code || 'api' } : null });
   }
   if (p === '/api/admin/simulator' && m === 'PUT') {
@@ -1362,7 +1364,7 @@ async function api(req, res, url) {
     }
     store.write('simulator', sim);
     if (typeof b.geminiKey === 'string' && gemini.cleanKey(b.geminiKey)) { const sec = store.secrets(); sec.geminiKey = gemini.cleanKey(b.geminiKey).slice(0, 200); store.saveSecrets(sec); }
-    return ok(res, { ...sim, keySet: !!store.secrets().geminiKey });
+    return ok(res, { ...sim, ...simKeyInfo() });
   }
   if (p === '/api/admin/simulator/test' && m === 'POST') {
     try { const sim = simSettings(); return ok(res, { model: await gemini.test(store.secrets().geminiKey, sim.model) }); }

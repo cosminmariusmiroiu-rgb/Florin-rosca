@@ -604,7 +604,11 @@
     simCfg = await api('admin/simulator');
     const f = $('#simForm');
     f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.geminiKey.value = '';
-    $('#simKeyState').textContent = simCfg.keySet ? '🔒 Cheia Gemini este salvată (nu se afișează).' : 'Cheia Gemini nu este pusă încă.';
+    f.geminiKey.placeholder = simCfg.keySet ? '🔒 salvată: ' + simCfg.keyHint : 'lipește aici cheia (începe cu AIza)';
+    $('#simKeyHint').textContent = '';
+    $('#simKeyState').textContent = !simCfg.keySet ? 'Cheia Gemini nu este pusă încă.'
+      : '🔒 Cheia salvată: ' + simCfg.keyHint + ' (' + simCfg.keyLen + ' de caractere).' + (simCfg.keyLooksOk ? ' Verifică în AI Studio că începe și se termină la fel.'
+      : ' ⚠️ Nu pare cheia întreagă: o cheie Gemini începe cu „AIza” și are 39 de caractere. În AI Studio, în listă cheia apare scurtată; deschide cheia și apasă Copy, apoi lipește aici și Salvează.');
     const le = simCfg.lastError, lb = $('#simLastErr');
     lb.hidden = !le;
     if (le) lb.textContent = '⚠️ Ultima simulare nu a reușit (' + new Date(le.at).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '): ' + le.text;
@@ -615,6 +619,12 @@
       <label>Nume (îl vede clienta)<input data-cn="${i}" value="${esc(c.name)}" placeholder="ex. Balayage bej perlat"></label>
       <label>Descriere pentru AI (nuanța exactă)<textarea data-cd="${i}" rows="2" placeholder="ex. Soft pearl beige balayage with darker natural root">${esc(c.description)}</textarea></label></div>`).join('');
   };
+  // what was just pasted: shown as it is typed, so a wrong or shortened key is seen before saving
+  $('#simForm').geminiKey.addEventListener('input', (e) => {
+    const k = e.target.value.replace(/[^A-Za-z0-9_-]/g, ''), h = $('#simKeyHint');
+    h.textContent = !k ? '' : /^AIza[A-Za-z0-9_-]{35}$/.test(k) ? '✔ Arată ca o cheie Gemini întreagă (' + k.length + ' de caractere). Apasă Salvează.'
+      : '⚠️ Ai lipit ' + k.length + ' de caractere' + (k.startsWith('AIza') ? '' : ' și nu începe cu „AIza”') + ': nu pare cheia Gemini întreagă (39 de caractere).';
+  });
   const simLink = () => new URL('../simulator.html', location.href).href;
   $('#simCopy').addEventListener('click', async () => {
     const l = simLink();
