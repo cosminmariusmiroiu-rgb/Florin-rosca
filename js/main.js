@@ -374,3 +374,11 @@
     io.observe(box);
   } else load();
 })();
+
+// the AI colour simulator: its links show only while it is switched on in the panel
+(function () {
+  if (!document.querySelector('[data-sim]')) return;
+  fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (d && d.enabled) document.querySelectorAll('[data-sim]').forEach(function (a) { a.hidden = false; });
+  }).catch(function () {});
+})();

@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="robots" content="noindex, nofollow">
   <title>Simulator culoare · Florin Roșca Luxury Hair</title>
   <meta name="description" content="Vezi cum ar putea arăta părul tău după transformare.">
   <meta name="theme-color" content="#0a0a0a">
@@ -11,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612161139">
+  <link rel="stylesheet" href="css/style.css?v=202612161436">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -28,7 +27,6 @@
     </section>
 
     <form class="sim__card" id="simForm" novalidate>
-      <label class="sim__code" id="codeWrap">Codul de acces primit de la salon<input name="code" id="simCode" autocomplete="off" autocapitalize="characters" placeholder="ex. A1B2C3"></label>
 
       <label class="sim__photo" id="photoBox">
         <input type="file" accept="image/*" capture="user" id="simPhoto">
@@ -67,13 +65,8 @@
   (function () {
     'use strict';
     var $ = function (s) { return document.querySelector(s); };
-    var photo = null, KEY = 'fr-sim-code';
+    var photo = null;
     var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-    // the access code can come in the link: simulator.html?cod=XXXX
-    var fromUrl = new URLSearchParams(location.search).get('cod');
-    var saved = ''; try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
-    $('#simCode').value = (fromUrl || saved || '').toUpperCase();
-    if (fromUrl) $('#codeWrap').hidden = true;
 
     fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; }
@@ -100,16 +93,14 @@
 
     $('#simForm').addEventListener('submit', function (e) {
       e.preventDefault();
-      var code = $('#simCode').value.trim().toUpperCase(), err = $('#simErr');
-      if (!code) { err.textContent = 'Scrie codul de acces primit de la salon.'; $('#codeWrap').hidden = false; return; }
+      var err = $('#simErr');
       if (!photo) { err.textContent = 'Fă-ți întâi o poză.'; return; }
       if (!$('#simConsent').checked) { err.textContent = 'Bifează acordul pentru poză.'; return; }
       err.textContent = '';
       $('#simForm').hidden = true; $('#simWait').hidden = false; $('#simRes').hidden = true;
-      fetch('api/simulator', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, photo: photo, consent: true }) })
+      fetch('api/simulator', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: photo, consent: true }) })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Simularea nu a reușit.'); return d; }); })
         .then(function (d) {
-          try { localStorage.setItem(KEY, code); } catch (x) {}
           $('#simGrid').innerHTML = '<figure class="sim__item sim__item--orig"><img src="' + photo + '" alt="Poza ta"><figcaption>Acum</figcaption></figure>' +
             d.results.map(function (r) {
               return r.image ? '<figure class="sim__item"><img src="' + r.image + '" alt="' + esc(r.name) + '"><figcaption>' + esc(r.name) + '</figcaption></figure>'
@@ -121,7 +112,6 @@
         .catch(function (x) {
           $('#simWait').hidden = true; $('#simForm').hidden = false;
           err.textContent = x.message;
-          if (/cod/i.test(x.message)) { $('#codeWrap').hidden = false; try { localStorage.removeItem(KEY); } catch (y) {} }
         });
     });
     $('#simAgain').addEventListener('click', function () {

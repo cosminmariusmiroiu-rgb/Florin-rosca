@@ -596,26 +596,26 @@
   loaders.simulator = async () => {
     simCfg = await api('admin/simulator');
     const f = $('#simForm');
-    f.enabled.checked = !!simCfg.enabled; f.model.value = simCfg.model || ''; f.accessCode.value = simCfg.accessCode || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.geminiKey.value = '';
+    f.enabled.checked = !!simCfg.enabled; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.geminiKey.value = '';
     $('#simKeyState').textContent = simCfg.keySet ? '🔒 Cheia Gemini este salvată (nu se afișează).' : 'Cheia Gemini nu este pusă încă.';
     const le = simCfg.lastError, lb = $('#simLastErr');
     lb.hidden = !le;
     if (le) lb.textContent = '⚠️ Ultima simulare nu a reușit (' + new Date(le.at).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '): ' + le.text;
-    $('#simCards').innerHTML = [['Stare', !simCfg.enabled || !simCfg.keySet ? 'Oprit' : le && le.code === 'billing' ? 'Pornit, dar Google cere plată' : le ? 'Pornit, cu eroare' : 'Pornit'], ['Simulări azi', simCfg.today], ['Simulări în total', simCfg.total], ['Cod de acces', simCfg.accessCode]]
+    $('#simCards').innerHTML = [['Stare', !simCfg.enabled || !simCfg.keySet ? 'Oprit' : le && le.code === 'billing' ? 'Pornit, dar Google cere plată' : le ? 'Pornit, cu eroare' : 'Pornit'], ['Simulări azi', simCfg.today], ['Simulări în total', simCfg.total], ['Pe site', simCfg.enabled && simCfg.keySet ? 'Vizibil' : 'Ascuns']]
       .map(([l, v]) => `<div class="card"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
     const cols = [0, 1, 2].map((i) => simCfg.colors[i] || { name: '', description: '' });
     $('#simColors').innerHTML = cols.map((c, i) => `<div class="simcolor"><b>Varianta ${i + 1}</b>
       <label>Nume (îl vede clienta)<input data-cn="${i}" value="${esc(c.name)}" placeholder="ex. Balayage bej perlat"></label>
       <label>Descriere pentru AI (nuanța exactă)<textarea data-cd="${i}" rows="2" placeholder="ex. Soft pearl beige balayage with darker natural root">${esc(c.description)}</textarea></label></div>`).join('');
   };
-  const simLink = () => new URL('../simulator.html?cod=' + encodeURIComponent($('#simForm').accessCode.value.trim().toUpperCase()), location.href).href;
+  const simLink = () => new URL('../simulator.html', location.href).href;
   $('#simCopy').addEventListener('click', async () => {
     const l = simLink();
     try { await navigator.clipboard.writeText(l); toast('Linkul a fost copiat: îl poți trimite clientei pe WhatsApp.'); } catch (e) { prompt('Copiază linkul:', l); }
   });
   function simBody() {
     const f = $('#simForm');
-    return { enabled: f.enabled.checked, model: f.model.value, accessCode: f.accessCode.value, dailyLimit: f.dailyLimit.value, geminiKey: f.geminiKey.value,
+    return { enabled: f.enabled.checked, model: f.model.value, dailyLimit: f.dailyLimit.value, geminiKey: f.geminiKey.value,
       colors: [0, 1, 2].map((i) => ({ name: $(`[data-cn="${i}"]`).value, description: $(`[data-cd="${i}"]`).value })) };
   }
   $('#simForm').addEventListener('submit', async (e) => {
