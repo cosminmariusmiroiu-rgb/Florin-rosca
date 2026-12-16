@@ -626,8 +626,9 @@
     try {
       const d = await api('admin/simulator/runs'), src = (r, f) => '/api/admin/simulator/runs/' + encodeURIComponent(r.id) + '/' + encodeURIComponent(f);
       $('#simRunsInfo').textContent = d.runs.length ? d.runs.length + (d.runs.length === 1 ? ' simulare' : ' simulări') + ' · se păstrează ' + d.days + ' de zile' : '';
+      $('#simRunsGo').textContent = '📸 Simulări făcute' + (d.runs.length ? ' (' + d.runs.length + ')' : '');
       box.innerHTML = d.runs.length ? d.runs.map((r) => `<div class="simrun">
-        <div class="simrun__head"><b>${esc(new Date(r.at).toLocaleString('ro-RO', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }))}</b><button class="btn btn--sm" type="button" data-simdel="${esc(r.id)}">🗑 Șterge</button></div>
+        <div class="simrun__head"><b>${esc(new Date(r.at).toLocaleString('ro-RO', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }))}</b><button class="btn btn--sm" type="button" data-simdel="${esc(r.id)}">🗑 Șterge</button></div>${r.note ? `<p class="muted" style="margin:-4px 0 10px">${esc(r.note)}</p>` : ''}
         <div class="simrun__ph">
           ${r.photo ? `<a href="${src(r, r.photo)}" target="_blank" rel="noopener"><img src="${src(r, r.photo)}" alt="" loading="lazy"><span>Poza clientei</span></a>` : ''}
           ${r.variants.map((v) => v.file ? `<a href="${src(r, v.file)}" target="_blank" rel="noopener"><img src="${src(r, v.file)}" alt="" loading="lazy"><span>${esc(v.name)}</span></a>`
@@ -635,6 +636,7 @@
         </div></div>`).join('') : '<p class="muted">Încă nu s-a făcut nicio simulare. După prima, o vezi aici.</p>';
     } catch (e) { box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
   }
+  $('#simRunsGo').addEventListener('click', () => $('#simRunsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   $('#simRuns').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-simdel]'); if (!b) return;
     if (!confirm('Ștergi această simulare (poza clientei și variantele)? Nu se mai poate recupera.')) return;

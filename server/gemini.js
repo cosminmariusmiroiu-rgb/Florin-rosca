@@ -28,14 +28,16 @@ function explain(msg, status) {
   return new GeminiError('Gemini: ' + (t || 'eroare ' + status), 'api');
 }
 
+// always sent, whatever colour description is set in the panel: the face stays exactly the client's and the result looks like a real photo
 function prompt(color) {
   return [
-    'Edit this photo of a woman at a hair salon consultation.',
-    `Change ONLY the color of her hair to: ${color.name}. ${color.description || ''}`.trim(),
-    'Keep everything else exactly the same: the same person, the same face and facial features, the same skin, expression, eyes, makeup, clothes, background and lighting.',
-    'Keep the same haircut, hair length, volume and texture. Do not make the person look different or younger.',
-    'Make it look like a real, photorealistic result after a professional salon color service: healthy, glossy hair, soft natural blending at the roots, realistic strands.',
-    'Return only the edited photo.'
+    'Edit this photo of a woman at a hair salon colour consultation. This is a photo edit, not a new picture.',
+    'MOST IMPORTANT: keep her face 100% identical - the same person, recognisable at first glance: the same face shape, eyes, eyebrows, nose, lips, teeth, skin tone, skin texture, freckles, moles, wrinkles, makeup and expression.',
+    'Do not beautify, retouch, slim, smooth, age or de-age her face, and do not change her body, clothes, jewellery, background, framing, camera angle or lighting.',
+    `Change ONLY the colour of her hair to: ${color.name}. ${color.description || ''}`.trim(),
+    'Keep exactly the same haircut, hair length, parting, volume, texture and the position of every strand; only the colour changes.',
+    'Make it as realistic as possible, like an unedited real photo taken right after a professional salon colour service: true-to-life colour that a colourist can achieve, natural soft blending at the roots, real strand detail and shine, the light falling on the hair exactly as in the original photo. No plastic, painted, CGI or AI look, no glow or filters.',
+    'Return only the edited photo, at the same size and framing as the original.'
   ].join(' ');
 }
 

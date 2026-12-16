@@ -719,6 +719,23 @@ function simSaveRun(photo, results) {
   simPending.set(id, Date.now());
   return id;
 }
+// the test simulation made on 16 Dec at 19:11 for the example on the simulator page (before photos were kept): put in the list once, from the example pictures
+(function simSeedExample() {
+  try {
+    if (store.read('simulator-seeded', false)) return;
+    const id = '20261216171100-exemplu', dir = path.join(SIM_DIR, id), src = (f) => path.join(ROOT, 'assets', 'img', f);
+    const runs = store.read('simulator-runs', []);
+    if (!runs.some((r) => r.id === id) && fs.existsSync(src('sim-demo-before.webp'))) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(src('sim-demo-before.webp'), path.join(dir, 'poza.webp'));
+      for (const k of [1, 2, 3]) fs.copyFileSync(src('sim-demo-' + k + '.webp'), path.join(dir, 'v' + k + '.webp'));
+      runs.unshift({ id, at: '2026-12-16T17:11:00.000Z', note: 'Simularea de test făcută pentru exemplul de pe pagina simulatorului', photo: 'poza.webp',
+        variants: ['Balayage bej perlat', 'Blond alb perlat', 'Balayage caramel-miere'].map((name, i) => ({ name, file: 'v' + (i + 1) + '.webp', error: '' })) });
+      store.write('simulator-runs', runs);
+    }
+    store.write('simulator-seeded', true);
+  } catch (e) { console.error('simulator example:', e.message); }
+})();
 setInterval(() => {
   try { simPrune(); } catch (e) {}
   const now = Date.now(); for (const [k, t] of simPending) if (now - t > 15 * 60e3) simPending.delete(k);
