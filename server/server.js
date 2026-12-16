@@ -667,13 +667,29 @@ const SIM_DEFAULT = {
   model: 'gemini-2.5-flash-image',
   accessCode: '',
   dailyLimit: 30,
+  perClient: 2,           // simulations a day for each client (her phone / browser)
   colors: [
     { id: 'c1', name: 'Balayage bej perlat', description: 'Soft pearl beige balayage: light creamy beige and pearl blonde pieces, darker natural root melting into lighter mid-lengths and ends.' },
     { id: 'c2', name: 'Blond alb perlat', description: 'Icy white-pearl platinum blonde balayage with a soft natural shadow root, luminous pearly ends, cool tones only.' },
     { id: 'c3', name: 'Balayage caramel-miere', description: 'Warm caramel and honey blonde balayage on a natural brown base, sun-kissed and dimensional.' }
   ]
 };
-const simHits = new Map(), simDay = { list: [] };
+const simDay = { list: [] };
+// each client (her phone or browser, remembered with a cookie) may make `perClient` simulations a day (Romanian day, from midnight);
+// the same internet address gets at most 5 times that, so clearing the cookie does not give unlimited tries. Kept on disk, so a restart does not reset it.
+const simToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
+function simQuota() { const q = store.read('simulator-quota', {}); return q.date === simToday() ? q : { date: simToday(), dev: {}, ip: {} }; }
+function simDevice(req) { const m = /(?:^|;\s*)fr_sim=([a-f0-9]{32})(?:;|$)/.exec(req.headers.cookie || ''); return m ? m[1] : ''; }
+const simCookie = (req, id) => `fr_sim=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : ''}`;
+function simLeft(sim, q, dev, who) {
+  const per = Math.max(1, Number(sim.perClient) || 2);
+  return Math.max(0, Math.min(per - (q.dev[dev] || 0), per * 5 - (q.ip[who] || 0)));
+}
+function simCount(dev, who, by) {
+  const q = simQuota();
+  q.dev[dev] = Math.max(0, (q.dev[dev] || 0) + by); q.ip[who] = Math.max(0, (q.ip[who] || 0) + by);
+  store.write('simulator-quota', q);
+}
 // every simulation is kept for the salon (the client's photo + the variants the AI gave), so Florin can check the results; deleted after 30 days
 const SIM_DIR = path.join(store.DATA_DIR, 'private', 'simulari');
 const SIM_KEEP_DAYS = 30, SIM_KEEP_MAX = 300;
@@ -833,8 +849,9 @@ async function api(req, res, url) {
 
   // AI hair simulator (simulator.html: works while switched on; linked from the site only when "on the site" is ticked too)
   if (p === '/api/simulator/info' && m === 'GET') {
-    const sim = simSettings();
-    return ok(res, { enabled: !!(sim.enabled && store.secrets().geminiKey), onSite: !!(sim.enabled && sim.onSite && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })) });
+    const sim = simSettings(), dev = simDevice(req) || crypto.randomBytes(16).toString('hex');
+    return send(res, 200, { enabled: !!(sim.enabled && store.secrets().geminiKey), onSite: !!(sim.enabled && sim.onSite && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })),
+      perClient: Math.max(1, Number(sim.perClient) || 2), left: simLeft(sim, simQuota(), dev, ip(req)) }, { 'Set-Cookie': simCookie(req, dev) });
   }
   if (p === '/api/simulator' && m === 'POST') {
     const sim = simSettings(), key = store.secrets().geminiKey;
@@ -842,13 +859,13 @@ async function api(req, res, url) {
     let b;
     try { b = await readBody(req, 12e6); } catch (e) { return fail(res, 413, 'Poza este prea mare.'); }
     if (!b.consent) return fail(res, 400, 'Bifează acordul pentru folosirea pozei.');
-    // limit: max 6 simulations per hour per visitor, 60 per day in total (costs)
-    const now = Date.now(), who = ip(req);
-    simHits.set(who, (simHits.get(who) || []).filter((t) => now - t < 3600e3));
+    // limit: `perClient` simulations a day for each client, `dailyLimit` a day in total (costs)
+    const now = Date.now(), who = ip(req), dev = simDevice(req) || crypto.randomBytes(16).toString('hex'), per = Math.max(1, Number(sim.perClient) || 2);
+    const cookie = { 'Set-Cookie': simCookie(req, dev) };
     simDay.list = simDay.list.filter((t) => now - t < 864e5);
-    if (simHits.get(who).length >= 6) return fail(res, 429, 'Ai făcut deja mai multe simulări. Încearcă din nou peste o oră.');
-    if (simDay.list.length >= (sim.dailyLimit || 60)) return fail(res, 429, 'Limita de simulări pe azi a fost atinsă. Încearcă mâine.');
-    simHits.get(who).push(now); simDay.list.push(now);
+    if (!simLeft(sim, simQuota(), dev, who)) return send(res, 429, { error: `Ai atins limita de ${per} ${per === 1 ? 'simulare' : 'simulări'} pe azi. Poți încerca din nou mâine.`, left: 0, limit: 'client' }, cookie);
+    if (simDay.list.length >= (sim.dailyLimit || 60)) return send(res, 429, { error: 'Limita de simulări pe azi a fost atinsă. Încearcă mâine.', limit: 'day' }, cookie);
+    simCount(dev, who, 1); simDay.list.push(now);
     const colors = sim.colors.slice(0, 3);
     if (!colors.length) return fail(res, 400, 'Nu sunt setate culori în panou.');
     const run = () => Promise.all(colors.map((c) => gemini.editHair(sim, key, b.photo, c)
@@ -873,12 +890,12 @@ async function api(req, res, url) {
       try { runId = simSaveRun(b.photo, results); } catch (e) { console.error('simulator save:', e.message); }
     }
     if (!results.some((r) => r.image)) {
-      if (results.every((r) => r.code === 'photo')) return fail(res, 422, 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.');
-      simHits.get(who).pop(); simDay.list.pop();   // not the visitor's fault: the attempt does not count
+      if (results.every((r) => r.code === 'photo')) return send(res, 422, { error: 'Din această poză nu a ieșit nicio variantă. Încearcă altă poză, cu fața și părul bine luminate.', left: simLeft(sim, simQuota(), dev, who) }, cookie);
+      simCount(dev, who, -1); simDay.list.pop();   // not the visitor's fault: the attempt does not count
       // only a short code goes out (billing / key / quota / model / net / api), never Google's text; the panel shows the full reason
-      return send(res, 503, JSON.stringify({ error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }), { 'Content-Type': 'application/json; charset=utf-8' });
+      return send(res, 503, { error: 'Simulatorul nu este disponibil în acest moment. Te rugăm să încerci puțin mai târziu.', reason: (bad && bad.code) || 'api' }, cookie);
     }
-    return ok(res, { run: runId, results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) });
+    return send(res, 200, { run: runId, left: simLeft(sim, simQuota(), dev, who), perClient: per, results: results.map((r) => (r.image ? { id: r.id, name: r.name, image: r.image } : { id: r.id, name: r.name, error: 'Varianta nu a ieșit.' })) }, cookie);
   }
   // the page sends back smaller JPEG copies of the variants it just got (the AI's PNGs are large); once per run, within 15 minutes
   if (p === '/api/simulator/keep' && m === 'POST') {
@@ -1416,6 +1433,7 @@ async function api(req, res, url) {
     sim.model = str(b.model, 80) || SIM_DEFAULT.model;
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
     sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 30)));
+    if (b.perClient !== undefined) sim.perClient = Math.max(1, Math.min(20, Math.round(num(b.perClient) || 2)));
     if (Array.isArray(b.colors)) {
       sim.colors = b.colors.slice(0, 3).map((c, i) => ({ id: 'c' + (i + 1), name: str(c.name, 60), description: str(c.description, 400) })).filter((c) => c.name);
     }

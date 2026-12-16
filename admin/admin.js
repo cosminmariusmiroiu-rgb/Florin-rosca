@@ -603,7 +603,7 @@
   loaders.simulator = async () => {
     simCfg = await api('admin/simulator');
     const f = $('#simForm');
-    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.geminiKey.value = '';
+    f.enabled.checked = !!simCfg.enabled; f.onSite.checked = !!simCfg.onSite; f.model.value = simCfg.model || ''; f.dailyLimit.value = simCfg.dailyLimit || 60; f.perClient.value = simCfg.perClient || 2; f.geminiKey.value = '';
     f.geminiKey.placeholder = simCfg.keySet ? '🔒 salvată: ' + simCfg.keyHint : 'lipește aici cheia (începe cu AQ. sau AIza)';
     $('#simKeyHint').textContent = '';
     $('#simKeyState').textContent = !simCfg.keySet ? 'Cheia Gemini nu este pusă încă.'
@@ -654,7 +654,7 @@
   });
   function simBody() {
     const f = $('#simForm');
-    return { enabled: f.enabled.checked, onSite: f.onSite.checked, model: f.model.value, dailyLimit: f.dailyLimit.value, geminiKey: f.geminiKey.value,
+    return { enabled: f.enabled.checked, onSite: f.onSite.checked, model: f.model.value, dailyLimit: f.dailyLimit.value, perClient: f.perClient.value, geminiKey: f.geminiKey.value,
       colors: [0, 1, 2].map((i) => ({ name: $(`[data-cn="${i}"]`).value, description: $(`[data-cd="${i}"]`).value })) };
   }
   $('#simForm').addEventListener('submit', async (e) => {

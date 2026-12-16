@@ -252,7 +252,7 @@
       <!-- PLĂȚI CU CARDUL + E-MAIL -->
       <section data-view="simulator" hidden>
         <div class="bar"><h2>Simulator AI de culoare</h2><a class="btn btn--gold" id="simOpen" href="../simulator.html" target="_blank" rel="noopener">Deschide pagina ↗</a></div>
-        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Cât timp e doar <b>pornit</b>, simulatorul nu apare nicăieri pe site: îl poți testa tu din linkul direct. Când bifezi și <b>„Arată-l pe site”</b>, apare în meniu și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare vizitatoare poate face cel mult 6 simulări pe oră, iar în total pe zi cât pui la „Limită simulări pe zi”. Poza clientei și variantele primite se păstrează 30 de zile mai jos, la „Simulări făcute”, ca să vezi dacă AI-ul colorează bine; apoi se șterg singure.</div>
+        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Cât timp e doar <b>pornit</b>, simulatorul nu apare nicăieri pe site: îl poți testa tu din linkul direct. Când bifezi și <b>„Arată-l pe site”</b>, apare în meniu și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare clientă poate face pe zi câte simulări pui la „Simulări pe zi pentru fiecare clientă” (după aceea i se spune că a atins limita de azi), iar în total pe zi cât pui la „Limită simulări pe zi”. Poza clientei și variantele primite se păstrează 30 de zile mai jos, la „Simulări făcute”, ca să vezi dacă AI-ul colorează bine; apoi se șterg singure.</div>
         <div class="cards" id="simCards"></div>
         <form class="panel form" id="simForm">
           <label class="check"><input type="checkbox" name="enabled"> Simulatorul este pornit <small>(merge din linkul direct – poți să-l testezi tu)</small></label>
@@ -260,7 +260,8 @@
           <div class="grid2">
             <label>Cheia Gemini <small>(aistudio.google.com → Get API key → butonul Copy)</small><input name="geminiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="lipește aici cheia (începe cu AQ. sau AIza)"><small id="simKeyHint" class="muted"></small></label>
             <label>Model Gemini<input name="model" placeholder="gemini-2.5-flash-image"></label>
-            <label>Limită simulări pe zi<input name="dailyLimit" type="number" min="1" max="1000"></label>
+            <label>Limită simulări pe zi <small>(în total, pentru toate clientele)</small><input name="dailyLimit" type="number" min="1" max="1000"></label>
+            <label>Simulări pe zi pentru fiecare clientă<input name="perClient" type="number" min="1" max="20"></label>
           </div>
           <p class="muted" id="simKeyState"></p>
           <p class="note bad" id="simLastErr" hidden></p>

@@ -1079,4 +1079,8 @@ a.credit:hover { transform: translateY(-2px); border-color: rgba(214,90,220,.7);
 .simdemo__tag--l { left: 12px; }
 .simdemo__tag--r { right: 12px; color: var(--gold-hi); }
 .simdemo__cap { font-size: 13.5px; opacity: .75; text-align: center; margin: 10px 0 0; line-height: 1.5; }
+.sim__left { text-align: center; font-size: 14px; opacity: .8; margin: 12px 0 0; }
+.sim__left:empty { display: none; }
+.sim__left.is-out, .sim__left--res { opacity: 1; padding: .75rem 1rem; border-radius: 14px; border: 1px solid rgba(212,169,69,.45); background: rgba(212,169,69,.08); color: var(--gold-hi); font-weight: 600; }
+.sim__left--res { margin: 0 0 14px; text-align: left; }
 

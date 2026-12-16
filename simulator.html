@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612161930">
+  <link rel="stylesheet" href="css/style.css?v=202612161935">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -57,6 +57,7 @@
 
       <label class="cs__check"><input type="checkbox" id="simConsent"><span>Sunt de acord ca poza mea să fie trimisă către serviciul AI (Google Gemini) pentru această simulare și ca salonul să păstreze poza și variantele rezultate cel mult 30 de zile, doar ca Florin să verifice rezultatul. Pozele nu se publică nicăieri.</span></label>
 
+      <p class="sim__left" id="simLeft"></p>
       <p class="cs__err" id="simErr" role="alert"></p>
       <button class="btn btn--gold sim__go" type="submit" id="simGo"><span>✨ Arată-mi variantele</span></button>
     </form>
@@ -71,6 +72,7 @@
       <h2>Variantele tale</h2>
       <div class="sim__grid" id="simGrid"></div>
       <p class="sim__note">⚠️ Pozele de mai sus sunt o <b>simulare făcută cu inteligență artificială</b>, cu o potrivire de aproximativ <b>50–70%</b> față de rezultatul real. Rezultatul real depinde de istoricul părului tău (vopsiri, decolorări, tratamente). Florin îți confirmă varianta potrivită la consultație.</p>
+      <p class="sim__left sim__left--res" id="simLeftRes" hidden></p>
       <div class="sim__act">
         <a class="btn btn--gold" href="consultatie.html"><span>Programează-te pentru această transformare</span></a>
         <button class="btn btn--ghost" type="button" id="simAgain"><span>Încearcă altă poză</span></button>
@@ -85,8 +87,25 @@
     var photo = null;
     var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 
+    // how many simulations this client still has today (each client may make a few a day)
+    var per = 2;
+    var plural = function (n) { return n === 1 ? '1 simulare' : n + ' simulări'; };
+    function showLeft(left) {
+      if (left == null) return;
+      var box = $('#simLeft'), res = $('#simLeftRes');
+      if (left <= 0) {
+        var txt = '⏳ Ai atins limita de ' + plural(per) + ' pe azi. Poți încerca din nou mâine.';
+        box.textContent = txt; box.classList.add('is-out'); $('#simGo').disabled = true;
+        res.textContent = txt + ' Între timp, te poți programa la Florin pentru varianta care îți place.'; res.hidden = false; $('#simAgain').style.display = 'none';
+      } else {
+        box.textContent = 'Poți face ' + plural(per) + ' pe zi. ' + (left < per ? 'Azi mai ai ' + plural(left) + '.' : '');
+        box.classList.remove('is-out'); $('#simGo').disabled = false;
+        res.textContent = 'Azi mai poți face ' + plural(left) + '.'; res.hidden = false; $('#simAgain').style.display = '';
+      }
+    }
     fetch('api/simulator/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; }
+      if (!d || !d.enabled) { $('#simErr').textContent = 'Simulatorul nu este pornit încă. Revino curând sau sună la 0732 937 622.'; $('#simGo').disabled = true; return; }
+      per = d.perClient || per; showLeft(d.left); $('#simLeftRes').hidden = true;
     }).catch(function () { $('#simErr').textContent = 'Simulatorul funcționează doar pe site-ul salonului.'; $('#simGo').disabled = true; });
 
     function shrink(file) {
@@ -116,7 +135,7 @@
       err.textContent = '';
       $('#simForm').hidden = true; $('#simWait').hidden = false; $('#simRes').hidden = true;
       fetch('api/simulator', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: photo, consent: true }) })
-        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Simularea nu a reușit.'); return d; }); })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) { var e = new Error(d.error || 'Simularea nu a reușit.'); e.left = d.left; throw e; } return d; }); })
         .then(function (d) {
           $('#simGrid').innerHTML = '<figure class="sim__item sim__item--orig"><img src="' + photo + '" alt="Poza ta"><figcaption>Acum</figcaption></figure>' +
             d.results.map(function (r) {
@@ -126,10 +145,12 @@
           $('#simWait').hidden = true; $('#simRes').hidden = false;
           $('#simRes').scrollIntoView({ behavior: 'smooth' });
           if (d.run) keepSmall(d.run, d.results);
+          per = d.perClient || per; showLeft(d.left);
         })
         .catch(function (x) {
           $('#simWait').hidden = true; $('#simForm').hidden = false;
-          err.textContent = x.message;
+          showLeft(x.left); $('#simLeftRes').hidden = true;
+          err.textContent = x.left === 0 ? '' : x.message;
         });
     });
     // the salon keeps the simulation (as the consent says): smaller JPEG copies of the variants are sent back, the AI's PNGs are large
