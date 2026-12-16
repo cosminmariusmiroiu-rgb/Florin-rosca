@@ -269,14 +269,14 @@
           <div class="row"><button class="btn" type="button" id="simCopy">🔗 Copiază linkul simulatorului</button></div>
           <label class="check"><input type="checkbox" name="retouch"> Retuș ușor al feței în poze <small>(piele mai uniformă, ochi luminoși, lumină frumoasă; forma feței nu se schimbă, ca persoana să se recunoască)</small></label>
           <h3>Culorile alese de AI după părul clientei</h3>
-          <label class="check"><input type="checkbox" name="autoColors"> AI-ul se uită întâi la părul clientei (negru vopsit, brunet, blond, roșu) și alege singur 3 culori la care se poate ajunge <small>(recomandat)</small></label>
+          <label class="check"><input type="checkbox" name="autoColors"> AI-ul se uită întâi la părul clientei (negru, brunet, blond, roșu) și alege singur culorile la care se poate ajunge (3, sau 4 dacă scrii 4 în regulă) <small>(recomandat)</small></label>
           <div class="grid2 simrules">
-            <label>Păr negru vopsit<textarea name="ruleNegru" rows="2" placeholder="ex. Fără balayage și șuvițe; culoare uniformă, rădăcina naturală ușor mai închisă."></textarea></label>
-            <label>Păr brunet / șaten (natural)<textarea name="ruleBrunet" rows="2" placeholder="ex. Nuanțe calde sau ciocolată."></textarea></label>
+            <label>Păr negru (natural sau vopsit)<textarea name="ruleNegru" rows="3" placeholder="ex. 4 variante – burgundy, roșu, ciocolată, blond castaniu; culoare uniformă, fără șuvițe."></textarea></label>
+            <label>Păr brunet / șaten<textarea name="ruleBrunet" rows="2" placeholder="ex. Nuanțe calde sau ciocolată."></textarea></label>
             <label>Păr blond<textarea name="ruleBlond" rows="2" placeholder="ex. Nuanțe reci (alb perlat), bej sau calde."></textarea></label>
             <label>Păr roșu / vișiniu / aramiu<textarea name="ruleRosu" rows="2" placeholder="ex. Blond bej, blond cald și, cu puțin noroc, silver."></textarea></label>
           </div>
-          <p class="muted">Scrie cu cuvintele tale ce culori să aleagă pentru fiecare tip de păr. În plus, AI-ul ține cont dacă părul e vopsit, închis la culoare sau are pigment roșu și nu alege ce nu se poate obține; ce e mai greu de obținut îl pune ultimul, cu „șanse mici”.</p>
+          <p class="muted">Scrie cu cuvintele tale ce culori să aleagă pentru fiecare tip de păr. De obicei face 3 variante; dacă la un tip de păr scrii 4 culori, face 4. În plus, AI-ul ține cont dacă părul e vopsit, închis la culoare sau are pigment roșu și nu alege ce nu se poate obține; ce e mai greu de obținut îl pune ultimul, cu „șanse mici”.</p>
           <h3>Cele 3 culori fixe</h3>
           <p class="muted">Se folosesc când căsuța de mai sus nu e bifată sau dacă analiza părului nu reușește. Pune culorile la care poți ajunge după decolorare (șanse reale peste 50%). La „descriere” scrie cât mai exact nuanța: AI-ul o folosește ca să coloreze părul.</p>
           <div id="simColors" class="simcolors"></div>

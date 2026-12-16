@@ -139,9 +139,9 @@ function analysisPrompt(rules) {
   return [
     'You are the assistant of Florin Roșca, a professional hair colourist (balayage and blonding specialist) in Bucharest, Romania.',
     'Look carefully at the client\'s hair in this photo (the client can be a woman or a man). 1) Say what the hair is now: its length (short, medium or long), base colour and current colour (dark brown, light brown, black, blonde, red, copper, orange, burgundy, cherry, grey...), whether it looks dyed or bleached, and its rough condition.',
-    '2) Put it in exactly one category: "negru" (black or blue-black hair that looks DYED, e.g. box dye), "brunet" (natural brown or natural black hair), "blond" (blonde hair), "rosu" (red, copper, orange, burgundy or cherry hair), or "altul" (anything else).',
-    '3) Choose exactly 3 target hair colours for this client, following Florin\'s rules for that category (written by him in Romanian):',
-    '- negru: ' + (rules.negru || 'fără balayage și fără șuvițe; culoare uniformă, cu rădăcina naturală ușor mai închisă decât lungimile'),
+    '2) Put it in exactly one category: "negru" (black or blue-black hair, natural or dyed), "brunet" (brown hair, dark or light), "blond" (blonde hair), "rosu" (red, copper, orange, burgundy or cherry hair), or "altul" (anything else).',
+    '3) Choose the target hair colours for this client following Florin\'s rules for that category (written by him in Romanian): normally exactly 3; when his rule for that category names 4 colours (or says 4 variante), give exactly those 4, in that order:',
+    '- negru: ' + (rules.negru || '4 variante: burgundy, roșu, ciocolată, blond castaniu; culoare uniformă, fără balayage și fără șuvițe, cu rădăcina naturală ușor mai închisă decât lungimile'),
     '- brunet: ' + (rules.brunet || 'nuanțe calde sau ciocolată'),
     '- blond: ' + (rules.blond || 'nuanțe reci (alb perlat), bej sau calde'),
     '- rosu: ' + (rules.rosu || 'blond bej, blond cald și, cu puțin noroc, silver'),
@@ -159,7 +159,7 @@ function parseAnalysis(text) {
   const colors = (Array.isArray(d.colors) ? d.colors : []).map((c) => ({
     name: String(c.name || '').trim().slice(0, 40), description: String(c.description || '').trim().slice(0, 400),
     chance: ['mare', 'medie', 'mică', 'mica'].includes(String(c.chance || '').toLowerCase()) ? String(c.chance).toLowerCase().replace('mica', 'mică') : ''
-  })).filter((c) => c.name && c.description).slice(0, 3);
+  })).filter((c) => c.name && c.description).slice(0, 4);
   if (!colors.length) throw new Error('no colours');
   return { length: ['short', 'medium', 'long'].includes(d.length) ? d.length : '', category: ['negru', 'brunet', 'blond', 'rosu', 'altul'].includes(d.category) ? d.category : 'altul', hair: String(d.hair || '').trim().slice(0, 80), colors };
 }

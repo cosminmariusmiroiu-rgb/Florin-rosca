@@ -672,7 +672,7 @@ const SIM_DEFAULT = {
   perClient: 2,           // simulations a day for each client (her phone / browser)
   autoColors: true,       // the AI looks at the client's hair first and picks 3 colours it can reach, by Florin's rules below; else the 3 fixed colours
   rules: {
-    negru: 'Păr negru vopsit: fără balayage și fără șuvițe (nu recomand). Culoare uniformă pe toată lungimea, cu rădăcina naturală ușor mai închisă decât lungimile.',
+    negru: 'Păr negru (natural sau vopsit): 4 variante – burgundy, roșu, ciocolată și blond castaniu. Culoare uniformă pe toată lungimea, fără balayage și fără șuvițe (nu recomand), cu rădăcina naturală ușor mai închisă decât lungimile.',
     brunet: 'Nuanțe calde sau ciocolată.',
     blond: 'Nuanțe reci (alb, alb perlat), bej sau calde.',
     rosu: 'Blond bej, blond cald și, cu puțin noroc, silver.'
@@ -762,6 +762,7 @@ function simSettings() {
   const out = { ...SIM_DEFAULT, ...s };
   if (!out.accessCode) { out.accessCode = crypto.randomBytes(3).toString('hex').toUpperCase(); store.write('simulator', out); }
   if (!out.modelAuto) { if (out.model === 'gemini-2.5-flash-image') out.model = ''; out.modelAuto = true; store.write('simulator', out); }   // the old fixed default becomes automatic (newest model)
+  if (!out.rulesNegru2) { out.rules = { ...SIM_DEFAULT.rules, ...(out.rules || {}), negru: SIM_DEFAULT.rules.negru }; out.rulesNegru2 = true; store.write('simulator', out); }   // Florin's new rule for black hair (16 Dec)
   if (!out.limit30) { out.dailyLimit = 30; out.limit30 = true; store.write('simulator', out); }   // asked by the salon: at most 30 simulations a day (once; the panel can change it later)
   return out;
 }
@@ -1003,7 +1004,7 @@ async function api(req, res, url) {
     simPending.delete(id);
     const runs = store.read('simulator-runs', []), run = runs.find((r) => r.id === id);
     if (!run) return fail(res, 404, 'Nu există.');
-    for (const x of Array.isArray(b.images) ? b.images.slice(0, 3) : []) {
+    for (const x of Array.isArray(b.images) ? b.images.slice(0, 4) : []) {
       const v = run.variants[Number(x && x.i)], mm = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec((x && x.image) || '');
       if (!v || !v.file || !mm || mm[1].length > 2.5e6) continue;
       const f = 'v' + (Number(x.i) + 1) + '.jpg', old = v.file;
@@ -1548,7 +1549,7 @@ async function api(req, res, url) {
     simPrune();
     return ok(res, { days: SIM_KEEP_DAYS, runs: store.read('simulator-runs', []).slice().reverse() });
   }
-  const sr = p.match(/^\/api\/admin\/simulator\/runs\/([\w-]+)(?:\/((?:poza|v[1-3])\.(?:jpg|png|webp)))?$/);
+  const sr = p.match(/^\/api\/admin\/simulator\/runs\/([\w-]+)(?:\/((?:poza|v[1-4])\.(?:jpg|png|webp)))?$/);
   if (sr && sr[2] && m === 'GET') {
     const full = path.join(SIM_DIR, sr[1], sr[2]);
     if (!fs.existsSync(full)) return fail(res, 404, 'Poza nu există.');
