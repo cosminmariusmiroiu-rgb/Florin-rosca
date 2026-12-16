@@ -252,10 +252,11 @@
       <!-- PLĂȚI CU CARDUL + E-MAIL -->
       <section data-view="simulator" hidden>
         <div class="bar"><h2>Simulator AI de culoare</h2><a class="btn btn--gold" id="simOpen" href="../simulator.html" target="_blank" rel="noopener">Deschide pagina ↗</a></div>
-        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Simulatorul este <b>public</b>: cât timp e pornit, apare în meniul site-ului și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare vizitatoare poate face cel mult 6 simulări pe oră, iar în total pe zi cât pui la „Limită simulări pe zi”. Poza nu se păstrează pe server.</div>
+        <div class="install-tip">✨ Clienta își face o poză și primește <b>3 variante</b> de culoare, cele pe care le alegi tu mai jos (la care poți ajunge după decolorare). Cât timp e doar <b>pornit</b>, simulatorul nu apare nicăieri pe site: îl poți testa tu din linkul direct. Când bifezi și <b>„Arată-l pe site”</b>, apare în meniu și pe pagina principală și orice clientă îl poate folosi. Ca să nu se consume prea mult, fiecare vizitatoare poate face cel mult 6 simulări pe oră, iar în total pe zi cât pui la „Limită simulări pe zi”. Poza nu se păstrează pe server.</div>
         <div class="cards" id="simCards"></div>
         <form class="panel form" id="simForm">
-          <label class="check"><input type="checkbox" name="enabled"> Simulatorul este pornit</label>
+          <label class="check"><input type="checkbox" name="enabled"> Simulatorul este pornit <small>(merge din linkul direct – poți să-l testezi tu)</small></label>
+          <label class="check"><input type="checkbox" name="onSite"> Arată-l pe site <small>(în meniu și pe pagina principală, pentru toate clientele)</small></label>
           <div class="grid2">
             <label>Cheia Gemini <small>(aistudio.google.com → Get API key)</small><input name="geminiKey" type="password" autocomplete="off" placeholder="lasă gol ca s-o păstrezi"></label>
             <label>Model Gemini<input name="model" placeholder="gemini-2.5-flash-image"></label>

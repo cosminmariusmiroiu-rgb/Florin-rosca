@@ -2,6 +2,7 @@
 <html lang="ro">
 <head>
   <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Simulator culoare · Florin Roșca Luxury Hair</title>
   <meta name="description" content="Vezi cum ar putea arăta părul tău după transformare.">
@@ -10,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612161436">
+  <link rel="stylesheet" href="css/style.css?v=202612161532">
 </head>
 <body class="page-shop page-sim">
   <header class="shopbar">
@@ -23,7 +24,8 @@
     <section class="sim__intro">
       <p class="eyebrow">Simulator de culoare · AI</p>
       <h1>Cum ar arăta <em>părul tău</em> după transformare?</h1>
-      <p>Fă-ți o poză și îți arătăm <b>3 variante</b> la care Florin poate ajunge după decolorare, cu șanse reale.</p>
+      <p>Fă-ți o poză și îți arătăm <b>3 variante</b> la care Florin poate ajunge după decolorare.</p>
+      <p class="sim__acc">ℹ️ Pozele rezultate sunt o <b>simulare</b>, cu o potrivire de aproximativ <b>50–70%</b> față de rezultatul real.</p>
     </section>
 
     <form class="sim__card" id="simForm" novalidate>
@@ -53,7 +55,7 @@
     <section class="sim__res" id="simRes" hidden>
       <h2>Variantele tale</h2>
       <div class="sim__grid" id="simGrid"></div>
-      <p class="sim__note">⚠️ Simulare orientativă, făcută cu inteligență artificială. Rezultatul real depinde de istoricul părului tău (vopsiri, decolorări, tratamente). Florin îți confirmă varianta potrivită la consultație.</p>
+      <p class="sim__note">⚠️ Pozele de mai sus sunt o <b>simulare făcută cu inteligență artificială</b>, cu o potrivire de aproximativ <b>50–70%</b> față de rezultatul real. Rezultatul real depinde de istoricul părului tău (vopsiri, decolorări, tratamente). Florin îți confirmă varianta potrivită la consultație.</p>
       <div class="sim__act">
         <a class="btn btn--gold" href="consultatie.html"><span>Programează-te pentru această transformare</span></a>
         <button class="btn btn--ghost" type="button" id="simAgain"><span>Încearcă altă poză</span></button>
@@ -103,7 +105,7 @@
         .then(function (d) {
           $('#simGrid').innerHTML = '<figure class="sim__item sim__item--orig"><img src="' + photo + '" alt="Poza ta"><figcaption>Acum</figcaption></figure>' +
             d.results.map(function (r) {
-              return r.image ? '<figure class="sim__item"><img src="' + r.image + '" alt="' + esc(r.name) + '"><figcaption>' + esc(r.name) + '</figcaption></figure>'
+              return r.image ? '<figure class="sim__item"><img src="' + r.image + '" alt="' + esc(r.name) + '"><figcaption>' + esc(r.name) + '<small>simulare AI · aprox. 50–70%</small></figcaption></figure>'
                 : '<figure class="sim__item sim__item--err"><div>Varianta „' + esc(r.name) + '” nu a ieșit. Încearcă altă poză.</div></figure>';
             }).join('');
           $('#simWait').hidden = true; $('#simRes').hidden = false;

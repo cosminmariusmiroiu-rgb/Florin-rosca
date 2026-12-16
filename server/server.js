@@ -797,10 +797,10 @@ async function api(req, res, url) {
     return redirect(res, '/magazin.html?plata=' + (out.order.paid ? 'ok' : 'esuata') + '&comanda=' + out.order.number + '&t=' + out.order.payToken);
   }
 
-  // AI hair simulator (public page simulator.html, open to every visitor while it is switched on in the panel)
+  // AI hair simulator (simulator.html: works while switched on; linked from the site only when "on the site" is ticked too)
   if (p === '/api/simulator/info' && m === 'GET') {
     const sim = simSettings();
-    return ok(res, { enabled: !!(sim.enabled && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })) });
+    return ok(res, { enabled: !!(sim.enabled && store.secrets().geminiKey), onSite: !!(sim.enabled && sim.onSite && store.secrets().geminiKey), colors: sim.colors.map((c) => ({ id: c.id, name: c.name })) });
   }
   if (p === '/api/simulator' && m === 'POST') {
     const sim = simSettings(), key = store.secrets().geminiKey;
@@ -1343,6 +1343,7 @@ async function api(req, res, url) {
   if (p === '/api/admin/simulator' && m === 'PUT') {
     const b = await readBody(req), sim = simSettings();
     sim.enabled = !!b.enabled;
+    sim.onSite = !!b.onSite;
     sim.model = str(b.model, 80) || SIM_DEFAULT.model;
     if (b.accessCode !== undefined) sim.accessCode = str(b.accessCode, 30).toUpperCase().replace(/\s/g, '') || sim.accessCode;
     sim.dailyLimit = Math.max(1, Math.min(1000, Math.round(num(b.dailyLimit) || 60)));
@@ -1454,7 +1455,7 @@ const OLD_PAGES = {
   '/termeni-si-conditii': '/termeni.html', '/politica-de-confidentialitate': '/confidentialitate.html', '/livrare-si-retur': '/livrare-retur.html',
   '/modalitati-de-plata': '/modalitati-de-plata.html', '/informatii-despre-retragere': '/informatii-retragere.html', '/formular-de-retragere': '/retragere.html'
 };
-const SITE_PAGES = ['/', '/magazin.html', '/consultatie.html', '/simulator.html', '/termeni.html', '/confidentialitate.html', '/livrare-retur.html', '/modalitati-de-plata.html', '/informatii-retragere.html', '/retragere.html'];
+const SITE_PAGES = ['/', '/magazin.html', '/consultatie.html', '/termeni.html', '/confidentialitate.html', '/livrare-retur.html', '/modalitati-de-plata.html', '/informatii-retragere.html', '/retragere.html'];
 function oldAddress(pathname) {
   const p = pathname.replace(/\/+$/, '').toLowerCase();
   if (OLD_PAGES[p]) return OLD_PAGES[p];
